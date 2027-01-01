@@ -5,7 +5,8 @@ style('mailcow_integration', 'admin');
 script('mailcow_integration', 'admin');
 ?>
 <?php if ($_['allowed']): ?>
-    <section class="section" id="mailcow-connection" aria-labelledby="mailcow-connection-title">
+    <section class="section" id="mailcow-connection" aria-labelledby="mailcow-connection-title"
+             data-request-hint="<?php p($l->t('Reload the administration page and retry. If the error persists, check the Nextcloud log.')); ?>">
         <h2 id="mailcow-connection-title"><?php p($l->t('Mailcow connection')); ?></h2>
         <form id="mailcow-connection-form" method="post"
               data-checking="<?php p($l->t('Checking the connection…')); ?>"
@@ -53,7 +54,9 @@ script('mailcow_integration', 'admin');
                 <button type="submit" value="check"><?php p($l->t('Check connection')); ?></button>
                 <button type="submit" value="save" class="primary"><?php p($l->t('Save')); ?></button>
             </div>
-            <p id="mailcow-connection-result" role="status"></p>
+            <p id="mailcow-connection-result" role="status">
+                <span data-message></span><span class="mailcow-hint" data-hint hidden></span>
+            </p>
             <p class="mailcow-last-check">
                 <?php p($l->t('Last successful check')); ?>
                 <time id="mailcow-checked-at"<?php if ($_['checkedAt'] !== null): ?> datetime="<?php p(gmdate(DATE_ATOM, $_['checkedAt'])); ?>"<?php endif; ?>>
@@ -72,7 +75,9 @@ script('mailcow_integration', 'admin');
                 <?php p($l->t('The link appears in the Nextcloud navigation. Clear this field to hide it.')); ?>
             </p>
             <button type="submit" class="primary"><?php p($l->t('Save link')); ?></button>
-            <p id="mailcow-webmail-result" role="status"></p>
+            <p id="mailcow-webmail-result" role="status">
+                <span data-message></span><span class="mailcow-hint" data-hint hidden></span>
+            </p>
         </form>
     </section>
     <section class="section" id="mailcow-sso" aria-labelledby="mailcow-sso-title">
@@ -97,7 +102,9 @@ script('mailcow_integration', 'admin');
                 </label>
                 <p class="mailcow-field-help"><?php p($l->t('Verify existing IMAP and SMTP clients with separate mailcow app passwords before switching an existing mailbox to SSO.')); ?></p>
                 <button type="submit" class="primary"><?php p($l->t('Save SSO settings')); ?></button>
-                <p id="mailcow-sso-result" role="status"></p>
+                <p id="mailcow-sso-result" role="status">
+                    <span data-message></span><span class="mailcow-hint" data-hint hidden></span>
+                </p>
             </form>
         <?php endif; ?>
     </section>
@@ -111,7 +118,9 @@ script('mailcow_integration', 'admin');
                     data-complete="<?php p($l->t('Mailbox check finished.')); ?>"
                     data-failed="<?php p($l->t('Some mailbox checks failed.')); ?>"
                     data-error="<?php p($l->t('Mailcow could not be checked')); ?>"><?php p($l->t('Check now')); ?></button>
-            <p id="mailcow-report-result" role="status"></p>
+            <p id="mailcow-report-result" role="status">
+                <span data-message></span><span class="mailcow-hint" data-hint hidden></span>
+            </p>
             <div class="mailcow-table-wrap">
                 <table>
                     <thead>
@@ -130,7 +139,10 @@ script('mailcow_integration', 'admin');
                                 <td><?php p(match ((int)$row['wanted']) {
                                     1 => $l->t('Active'), 0 => $l->t('Disabled'), default => $l->t('Deleted'),
                                 }); ?></td>
-                                <td data-status><?php p($row['status']); ?></td>
+                                <td>
+                                    <span data-status><?php p($row['status']); ?></span>
+                                    <span class="mailcow-hint" data-hint<?php if ($row['hint'] === ''): ?> hidden<?php endif; ?>><?php p($row['hint']); ?></span>
+                                </td>
                                 <td><time><?php p($row['checked_at'] ? gmdate('Y-m-d H:i:s', (int)$row['checked_at']) . ' UTC' : '—'); ?></time></td>
                                 <?php if ($_['sso'] !== null): ?>
                                     <td>

@@ -58,9 +58,13 @@ final class ConnectionController extends Controller {
                 'message' => $save ? $this->l10n->t('Connection saved.') : $this->l10n->t('The API is reachable and the mail domain is active.'),
             ]);
         } catch (ConnectionError $e) {
-            return new JSONResponse(['message' => $this->explain($e->getMessage())], Http::STATUS_BAD_REQUEST);
+            $reason = $e->getMessage();
+            return new JSONResponse(['message' => $this->explain($reason), 'hint' => $this->hint($reason)], Http::STATUS_BAD_REQUEST);
         } catch (\Throwable) {
-            return new JSONResponse(['message' => $this->l10n->t('Could not complete the connection check.')], Http::STATUS_SERVICE_UNAVAILABLE);
+            return new JSONResponse([
+                'message' => $this->l10n->t('Could not complete the connection check.'),
+                'hint' => $this->l10n->t('Check the Nextcloud log for this request, then retry.'),
+            ], Http::STATUS_SERVICE_UNAVAILABLE);
         }
     }
 
@@ -92,6 +96,26 @@ final class ConnectionController extends Controller {
             'target_in_use' => $this->l10n->t('This server connection is in use by managed mailboxes.'),
             'unexpected_reply', 'unexpected_status' => $this->l10n->t('The server did not return a valid mailcow domain record.'),
             default => $this->l10n->t('Check the values in the connection form.'),
+        };
+    }
+
+    private function hint(string $reason): string {
+        return match ($reason) {
+            'url_invalid' => $this->l10n->t('Use a base URL such as https://mail.example.org. Remove any path, query string or fragment.'),
+            'domain_invalid' => $this->l10n->t('Enter only the mail domain, for example example.org.'),
+            'private_ip_invalid', 'private_ip_required' => $this->l10n->t('Enter the internal mailcow address reachable from the Nextcloud server under Private network.'),
+            'dns_error' => $this->l10n->t('Check DNS from the Nextcloud server. For an internal address, fill in Private network.'),
+            'key_required', 'key_invalid' => $this->l10n->t('Copy a valid API key from the mailcow administration settings for this server.'),
+            'tls_error' => $this->l10n->t('Use the hostname covered by the certificate and configure mailcow or its proxy to serve the full certificate chain.'),
+            'timeout', 'connection_error' => $this->l10n->t('From the Nextcloud server, check the route and firewall for the configured HTTPS host and port.'),
+            'api_rejected' => $this->l10n->t('Allow the source IP that mailcow sees for Nextcloud and use a read/write API key if the app manages mailboxes.'),
+            'domain_missing' => $this->l10n->t('Add the mail domain in mailcow or correct the domain in this form.'),
+            'domain_inactive' => $this->l10n->t('Enable this mail domain in mailcow, then check the connection again.'),
+            'curl_missing' => $this->l10n->t('Enable cURL in the PHP runtime serving Nextcloud and in the PHP runtime used by Cron.'),
+            'api_unavailable' => $this->l10n->t('Check mailcow and its reverse proxy for service errors, then retry.'),
+            'target_in_use' => $this->l10n->t('Restore the original server URL, mail domain and private IP. Plan a mailbox migration before changing the target.'),
+            'unexpected_reply', 'unexpected_status' => $this->l10n->t('Check that the reverse proxy forwards /api/v1/ to mailcow without redirection or an extra sign-in page.'),
+            default => $this->l10n->t('Review the server URL, mail domain, private IP and API key fields and try again.'),
         };
     }
 }

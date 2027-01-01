@@ -20,6 +20,7 @@ $mailboxes = [
 ];
 $sequence = 0;
 $failFirstCreation = ['retry-lab@example.org' => true, 'pending-sso-lab@example.org' => true];
+$denyFirstCreation = ['write-denied-lab@example.org' => true];
 $failNextLookup = [];
 $oidcEndpoints = [];
 while (true) {
@@ -75,6 +76,9 @@ while (true) {
         if (isset($failFirstCreation[$address])) {
             unset($failFirstCreation[$address]);
             $status = '503 Service Unavailable';
+        } elseif (isset($denyFirstCreation[$address])) {
+            unset($denyFirstCreation[$address]);
+            $status = '403 Forbidden';
         } elseif (($input['quota'] ?? null) !== 5120 || ($input['password'] ?? '') !== ($input['password2'] ?? null)
             || strlen($input['password'] ?? '') < 32 || isset($mailboxes[$address]) || ($input['active'] ?? null) !== '0'
             || isset($input['tags']) || preg_match('/\Anc-[a-f0-9]{24}\z/', $input['name'] ?? '') !== 1) {

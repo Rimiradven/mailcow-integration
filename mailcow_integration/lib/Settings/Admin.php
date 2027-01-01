@@ -46,6 +46,7 @@ final class Admin implements ISettings {
         $rows = $allowed ? $this->accounts->page($page) : [];
         $next = count($rows) > 25;
         foreach ($rows as &$row) {
+            $row['hint'] = $this->labels->hint($row['status'], (int)$row['wanted']);
             $row['status'] = $this->labels->status($row['status']);
         }
         unset($row);
