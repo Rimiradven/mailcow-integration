@@ -41,10 +41,8 @@ final class ImportLegacy extends Command {
             }
             $errors = array_diff($results, ['ready', 'already_imported']);
             if ($apply && $errors === []) {
-                foreach ($results as $index => $result) {
-                    if ($result === 'ready') {
-                        $results[$index] = $this->bindings->import($rows[$index], true);
-                    }
+                foreach ($rows as $index => $row) {
+                    $results[$index] = $this->bindings->import($row, true);
                 }
                 $errors = array_diff($results, ['imported', 'already_imported']);
             }

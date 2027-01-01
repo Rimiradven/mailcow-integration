@@ -210,6 +210,9 @@ assert code == 200 and webmail_link(page) is None
 print("PASS SOGo settings, navigation link and validation")
 
 add_user("no-enrollment")
+for uid in ("legacy-disabled-lab", "legacy-existing-disabled-lab"):
+    add_user(uid)
+    occ("user:disable", uid)
 unmanaged = sha256(b"no-enrollment@example.org").hexdigest()
 code, _ = post(report_path + unmanaged, {}, token)
 assert code == 404, "Enrollment must default to off"
@@ -250,7 +253,17 @@ print("PASS unlinked mailbox and reused login cannot take over an address")
 
 add_user("retry-lab")
 get_report("retry-lab@example.org", "Missing")
-retry_code = r'''
+for localpart in ("retry-lookup-lab", "retry-response-lab", "disabled-before-retry-lab"):
+    add_user(localpart)
+    get_report(localpart + "@example.org", "Pending")
+    assert fixture_request("/api/v1/get/mailbox/" + localpart + "@example.org")["active_int"] == 0
+occ("user:disable", "disabled-before-retry-lab")
+get_report("disabled-before-retry-lab@example.org", "Disabled")
+add_user("retry-replaced-lab")
+
+
+def run_retry():
+    retry_code = r'''
     require "lib/base.php";
     $job = \OCA\MailcowIntegration\BackgroundJob\RetryMailboxes::class;
     if (!\OCP\Server::get(\OCP\BackgroundJob\IJobList::class)->has($job, null)) {
@@ -263,14 +276,28 @@ retry_code = r'''
         $instance->setLastRun(0);
         $instance->start($jobList);
     }
-'''
-result = subprocess.run(
-    ["docker", "exec", "-u", "www-data", "-w", "/var/www/html", container, "php", "-r", retry_code],
-    capture_output=True, text=True,
-)
-assert result.returncode == 0, f"Retry test returned {result.returncode}: {result.stderr[-1000:]}"
+    '''
+    result = subprocess.run(
+        ["docker", "exec", "-u", "www-data", "-w", "/var/www/html", container, "php", "-r", retry_code],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, f"Retry test returned {result.returncode}: {result.stderr[-1000:]}"
+
+
+run_retry()
 get_report("retry-lab@example.org", "Active")
+get_report("retry-lookup-lab@example.org", "Active")
+get_report("retry-response-lab@example.org", "Active")
+get_report("disabled-before-retry-lab@example.org", "Disabled")
+for localpart in ("retry-lookup-lab", "retry-response-lab", "disabled-before-retry-lab"):
+    box = fixture_request("/api/v1/get/mailbox/" + localpart + "@example.org")
+    assert box["name"] == localpart and box["tags"] == ["default"]
+get_report("retry-replaced-lab@example.org", "Mailbox belongs to another account or is unlinked")
+occ("user:disable", "retry-replaced-lab")
+replacement = fixture_request("/api/v1/get/mailbox/retry-replaced-lab@example.org")
+assert replacement["name"] == "Manually created" and replacement["active_int"] == 1
 print("PASS durable background retry after a transient API failure")
+print("PASS delivery uncertainty recovers the same mailbox and preserves its display name and tags")
 
 for path, payload in ((webmail_path, {"url": url}), (report_path + sha256(mailbox.encode()).hexdigest(), {})):
     code, _ = post(path, payload, parser.page_token or parser.form_token, account="user")
@@ -306,6 +333,33 @@ assert json.loads(occ("mailcow:import-legacy", "--apply", stdin=json.dumps(manif
 get_report("mailcow-lab-user@example.org", "Active")
 assert fixture_request("/api/v1/get/mailbox/mailcow-lab-user@example.org")["authsource"] == "generic-oidc"
 print("PASS legacy import preview, stale mailbox rejection, apply and idempotence")
+
+disabled_proof = []
+for uid, created in (("legacy-disabled-lab", "fixture-legacy-disabled"),
+                     ("legacy-existing-disabled-lab", "fixture-legacy-existing-disabled")):
+    owner = secrets.token_hex(32)
+    occ("user:setting", uid, "mailcow_provision", "owner", owner)
+    disabled_proof.append({"uid": uid, "address": uid + "@example.org",
+                           "ownerHash": sha256(owner.encode()).hexdigest(), "created": created})
+assert all(json.loads(line)["status"] == "imported" for line in
+           occ("mailcow:import-legacy", "--apply", stdin=json.dumps(disabled_proof)).splitlines())
+assert all(fixture_request("/api/v1/get/mailbox/" + proof["address"])["active_int"] == 1 for proof in disabled_proof)
+
+# Represent a disabled binding imported by 0.3.0, which did not queue a mismatch.
+legacy_state = r'''
+    require "lib/base.php";
+    \OCP\Server::get(\OCP\IDBConnection::class)->executeStatement(
+        "UPDATE *PREFIX*mailcow_accounts SET due = 0, status = ? WHERE address = ?", ["active", $argv[1]]);
+'''
+subprocess.run(
+    ["docker", "exec", "-u", "www-data", "-w", "/var/www/html", container, "php", "-r", legacy_state, disabled_proof[1]["address"]],
+    capture_output=True, text=True, check=True,
+)
+assert json.loads(occ("mailcow:import-legacy", "--apply", stdin=json.dumps(disabled_proof[1:])))["status"] == "already_imported"
+run_retry()
+for proof in disabled_proof:
+    get_report(proof["address"], "Disabled")
+print("PASS disabled legacy mailboxes are queued on import and re-import")
 
 userinfo_path = "/apps/mailcow_integration/oidc/userinfo"
 code, body = request(userinfo_path, account="bearer")

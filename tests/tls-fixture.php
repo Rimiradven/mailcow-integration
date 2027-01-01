@@ -13,9 +13,12 @@ echo "TLS fixture ready\n";
 $mailboxes = [
     'reserved@example.org' => ['username' => 'reserved@example.org', 'created' => 'fixture-reserved', 'active_int' => 1, 'authsource' => 'mailcow'],
     'mailcow-lab-user@example.org' => ['username' => 'mailcow-lab-user@example.org', 'created' => 'fixture-legacy', 'active_int' => 1, 'authsource' => 'generic-oidc'],
+    'legacy-disabled-lab@example.org' => ['username' => 'legacy-disabled-lab@example.org', 'created' => 'fixture-legacy-disabled', 'active_int' => 1, 'authsource' => 'mailcow'],
+    'legacy-existing-disabled-lab@example.org' => ['username' => 'legacy-existing-disabled-lab@example.org', 'created' => 'fixture-legacy-existing-disabled', 'active_int' => 1, 'authsource' => 'mailcow'],
 ];
 $sequence = 0;
 $retryOnce = true;
+$failNextLookup = [];
 $oidcEndpoints = [];
 while (true) {
     $connection = @stream_socket_accept($socket, 10);
@@ -59,24 +62,49 @@ while (true) {
         ] + $oidcEndpoints, JSON_THROW_ON_ERROR);
     } elseif ($method === 'GET' && str_starts_with($path, '/api/v1/get/mailbox/')) {
         $address = rawurldecode(substr($path, strlen('/api/v1/get/mailbox/')));
-        $body = json_encode($mailboxes[$address] ?? [], JSON_THROW_ON_ERROR);
+        if (isset($failNextLookup[$address])) {
+            unset($failNextLookup[$address]);
+            $status = '503 Service Unavailable';
+        } else {
+            $body = json_encode($mailboxes[$address] ?? [], JSON_THROW_ON_ERROR);
+        }
     } elseif ($method === 'POST' && $path === '/api/v1/add/mailbox') {
         $address = ($input['local_part'] ?? '') . '@' . ($input['domain'] ?? '');
         if ($address === 'retry-lab@example.org' && $retryOnce) {
             $retryOnce = false;
             $status = '503 Service Unavailable';
         } elseif (($input['quota'] ?? null) !== 5120 || ($input['password'] ?? '') !== ($input['password2'] ?? null)
-            || strlen($input['password'] ?? '') < 32 || isset($mailboxes[$address])) {
+            || strlen($input['password'] ?? '') < 32 || isset($mailboxes[$address]) || ($input['active'] ?? null) !== '0'
+            || isset($input['tags']) || preg_match('/\Anc-[a-f0-9]{24}\z/', $input['name'] ?? '') !== 1) {
             $body = '[{"type":"danger","msg":"invalid_request"}]';
         } else {
-            $mailboxes[$address] = ['username' => $address, 'created' => 'fixture-' . ++$sequence, 'active_int' => 1, 'authsource' => 'mailcow'];
+            $mailboxes[$address] = [
+                'username' => $address, 'created' => 'fixture-' . ++$sequence,
+                'active_int' => 0, 'authsource' => 'mailcow', 'name' => $input['name'], 'tags' => ['default'],
+            ];
             $body = '[{"type":"success"}]';
+            if ($address === 'retry-lookup-lab@example.org') {
+                $failNextLookup[$address] = true;
+            }
+            if (in_array($address, ['retry-response-lab@example.org', 'disabled-before-retry-lab@example.org'], true)) {
+                $status = '503 Service Unavailable';
+            }
+            if ($address === 'retry-replaced-lab@example.org') {
+                $mailboxes[$address]['name'] = 'Manually created';
+                $mailboxes[$address]['created'] = 'fixture-manual-replacement';
+                $mailboxes[$address]['active_int'] = 1;
+                $status = '503 Service Unavailable';
+            }
         }
     } elseif ($method === 'POST' && $path === '/api/v1/edit/mailbox') {
         $address = $input['items'][0] ?? '';
         $active = $input['attr']['active'] ?? null;
-        if (isset($mailboxes[$address]) && in_array($active, ['0', '1'], true) && array_keys($input['attr']) === ['active']) {
+        if (isset($mailboxes[$address]) && in_array($active, ['0', '1'], true)
+            && in_array(array_keys($input['attr']), [['active'], ['active', 'name']], true)) {
             $mailboxes[$address]['active_int'] = (int)$active;
+            if (isset($input['attr']['name'])) {
+                $mailboxes[$address]['name'] = $input['attr']['name'];
+            }
             $body = '[{"type":"success"}]';
         } elseif (isset($mailboxes[$address]) && array_keys($input['attr'] ?? []) === ['authsource']
             && in_array($input['attr']['authsource'], ['generic-oidc', 'mailcow'], true)) {
