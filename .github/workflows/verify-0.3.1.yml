@@ -1,0 +1,28 @@
+name: Verify 0.3.1 integration
+on:
+  push:
+    branches: [verify-0.3.1]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Fetch verified test dependencies
+        run: |
+          image="nextcloud:35.0.3-apache@sha256:a46ea519c0e1f9ea7d45b9584b012055c0ff8ca5756cd18cebb3d417ee660db7"
+          docker pull "$image"
+          echo "LAB_NEXTCLOUD_IMAGE=$image" >> "$GITHUB_ENV"
+          curl -fsSL --max-time 60 https://github.com/H2CK/oidc/releases/download/2.6.5/oidc-2.6.5.tar.gz -o "$RUNNER_TEMP/oidc.tar.gz"
+          printf '%s  %s\n' e5a4e1804d6d824623677e222a93a5820e2ed38644ab93f0f3778217480ed2b4 "$RUNNER_TEMP/oidc.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oidc.tar.gz" -C "$RUNNER_TEMP"
+      - name: Test the exact release archive
+        run: |
+          python3 tools/release.py --output dist
+          (cd dist && sha256sum -c mailcow_integration-0.3.1-draft.tar.gz.sha256)
+          printf '%s  %s\n' db1db2dfd06a1b7162993fa4619e885855f50ee2fd3082533505c231e5505236 "dist/mailcow_integration-0.3.1-draft.tar.gz" | sha256sum -c -
+          LAB_OIDC_APP_DIR="$RUNNER_TEMP/oidc" LAB_RELEASE_ARCHIVE="$PWD/dist/mailcow_integration-0.3.1-draft.tar.gz" bash tests/isolated.sh "$LAB_NEXTCLOUD_IMAGE"

@@ -63,6 +63,8 @@ final class LegacyBindings {
         $target = $this->lifecycle->target($connection);
         $owner = $this->config->getUserValue($uid, ConnectionStore::APP, Lifecycle::OWNER_KEY);
         $newOwner = substr(hash('sha256', 'mailcow_integration/legacy/' . $legacyOwner), 0, 32);
+        $enabled = $user->isEnabled();
+        $needsDisable = !$enabled && $box['active'];
         $row = $this->accounts->get($id);
         if ($row !== null) {
             if ($row['uid'] !== $uid || $row['owner'] !== $newOwner || $row['target'] !== $target
@@ -70,11 +72,16 @@ final class LegacyBindings {
                 || ($owner !== '' && $owner !== $newOwner)) {
                 return 'address_in_use';
             }
+            if ($apply) {
+                if ($owner !== $newOwner) {
+                    $this->config->setUserValue($uid, ConnectionStore::APP, Lifecycle::OWNER_KEY, $newOwner);
+                }
+                if ($needsDisable) {
+                    $this->accounts->queueImportedDisable($row);
+                }
+            }
             if ($owner === $newOwner) {
                 return 'already_imported';
-            }
-            if ($apply) {
-                $this->config->setUserValue($uid, ConnectionStore::APP, Lifecycle::OWNER_KEY, $newOwner);
             }
             return $apply ? 'imported' : 'ready';
         }
@@ -84,8 +91,9 @@ final class LegacyBindings {
         if (!$this->accounts->enroll($id, [
             'target' => $target, 'uid' => $uid, 'address' => $address, 'owner' => $newOwner,
             'sso' => (int)($box['authsource'] === 'generic-oidc'), 'mailbox_created' => $created,
-            'wanted' => $user->isEnabled() ? Accounts::ACTIVE : Accounts::DISABLED,
-            'status' => $box['active'] ? 'active' : 'disabled', 'due' => 0, 'checked_at' => time(),
+            'wanted' => $enabled ? Accounts::ACTIVE : Accounts::DISABLED,
+            'status' => $needsDisable ? 'pending' : ($box['active'] ? 'active' : 'disabled'),
+            'due' => $needsDisable ? time() : 0, 'checked_at' => time(),
         ])) {
             return 'address_in_use';
         }

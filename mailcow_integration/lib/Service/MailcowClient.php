@@ -29,7 +29,12 @@ final class MailcowClient {
             || $data['created'] === '' || strlen($data['created']) > 64) {
             throw new ConnectionError('unexpected_reply');
         }
-        return ['created' => $data['created'], 'active' => $this->active($data), 'authsource' => $data['authsource'] ?? ''];
+        return [
+            'created' => $data['created'],
+            'active' => $this->active($data),
+            'authsource' => $data['authsource'] ?? '',
+            'name' => is_string($data['name'] ?? null) ? $data['name'] : '',
+        ];
     }
 
     public function matchesIdentityProvider(Endpoint $endpoint, #[\SensitiveParameter] string $key, array $expected): bool {
@@ -49,18 +54,22 @@ final class MailcowClient {
         return in_array('openid', preg_split('/\s+/', trim((string)($data['client_scopes'] ?? ''))), true);
     }
 
-    public function createMailbox(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $localPart): void {
+    public function createMailbox(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $localPart, string $provisioningName): void {
         $password = 'Nc!9-' . bin2hex(random_bytes(24));
         $this->write($endpoint, $key, 'add/mailbox', [
-            'local_part' => $localPart, 'domain' => $endpoint->domain, 'name' => $localPart,
+            'local_part' => $localPart, 'domain' => $endpoint->domain, 'name' => $provisioningName,
             'quota' => 5120, 'password' => $password, 'password2' => $password,
-            'active' => '1', 'force_pw_update' => '0',
+            'active' => '0', 'force_pw_update' => '0',
         ]);
     }
 
-    public function setMailboxActive(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $address, bool $active): void {
+    public function setMailboxState(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $address, bool $active, ?string $name): void {
+        $attributes = ['active' => $active ? '1' : '0'];
+        if ($name !== null) {
+            $attributes['name'] = $name;
+        }
         $this->write($endpoint, $key, 'edit/mailbox', [
-            'items' => [$address], 'attr' => ['active' => $active ? '1' : '0'],
+            'items' => [$address], 'attr' => $attributes,
         ]);
     }
 

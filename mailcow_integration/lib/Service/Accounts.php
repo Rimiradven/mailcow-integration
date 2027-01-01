@@ -60,8 +60,8 @@ final class Accounts {
         return $query->executeStatement() === 1;
     }
 
-    public function bind(string $id, string $token, string $created): void {
-        $this->leasedUpdate($id, $token, ['mailbox_created' => $created])->executeStatement();
+    public function bind(string $id, string $token, string $created): bool {
+        return $this->leasedUpdate($id, $token, ['mailbox_created' => $created])->executeStatement() === 1;
     }
 
     public function complete(string $id, string $token, string $revision, string $status, bool $retry, bool $restored): bool {
@@ -96,6 +96,16 @@ final class Accounts {
             ->andWhere($query->expr()->lte('lease_until', $query->createNamedParameter(time(), IQueryBuilder::PARAM_INT)))
             ->orderBy('due')->setMaxResults(4);
         return array_column($query->executeQuery()->fetchAllAssociative(), 'id');
+    }
+
+    public function queueImportedDisable(array $account): void {
+        $query = $this->update($account['id'], [
+            'revision' => bin2hex(random_bytes(16)), 'status' => 'pending', 'due' => time(),
+        ]);
+        $query->andWhere($query->expr()->eq('revision', $query->createNamedParameter($account['revision'])))
+            ->andWhere($query->expr()->eq('wanted', $query->createNamedParameter(self::DISABLED, IQueryBuilder::PARAM_INT)))
+            ->andWhere($query->expr()->eq('due', $query->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+        $query->executeStatement();
     }
 
     public function page(int $page, int $size = 25): array {

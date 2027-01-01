@@ -72,7 +72,7 @@ final class Lifecycle {
                 return 'missing';
             }
             if ($box['created'] !== $account['mailbox_created']) {
-                return 'conflict';
+                return $box['name'] === $this->provisioningName($account) ? 'pending' : 'conflict';
             }
             return $box['active'] ? 'active' : 'disabled';
         } catch (ConnectionError) {
@@ -127,6 +127,9 @@ final class Lifecycle {
                 try {
                     $status = $this->apply($account, $token, $config);
                 } catch (ConnectionError $e) {
+                    if ($e->getMessage() === 'lease_lost') {
+                        return;
+                    }
                     $status = match ($e->getMessage()) {
                         'api_rejected', 'write_rejected' => 'write_failed',
                         default => 'api_error',
@@ -150,27 +153,50 @@ final class Lifecycle {
         $endpoint = $this->endpoint($config);
         $key = $config['apiKey'];
         $address = $account['address'];
+        $localPart = strstr($address, '@', true);
+        $provisioningName = $this->provisioningName($account);
         $active = (int)$account['wanted'] === Accounts::ACTIVE && $this->owns($account);
         $box = $this->client->mailbox($endpoint, $key, $address);
-        if ($box === null) {
+        $creating = $box === null;
+        if ($creating) {
             if (!$active) {
                 return 'missing';
             }
-            $this->client->createMailbox($endpoint, $key, strstr($address, '@', true));
+            $this->client->createMailbox($endpoint, $key, $localPart, $provisioningName);
             $box = $this->client->mailbox($endpoint, $key, $address);
             if ($box === null) {
                 throw new ConnectionError('creation_unconfirmed');
             }
-            $this->accounts->bind($account['id'], $token, $box['created']);
-        } elseif ($box['created'] !== $account['mailbox_created']) {
-            return 'conflict';
         }
-        if ($box['active'] !== $active) {
-            $this->client->setMailboxActive($endpoint, $key, $address, $active);
+        $hasProvisioningName = $box['name'] === $provisioningName;
+        if ($creating || $box['created'] !== $account['mailbox_created']) {
+            if (!$hasProvisioningName) {
+                return 'conflict';
+            }
+            if ($box['created'] !== $account['mailbox_created']
+                && !$this->accounts->bind($account['id'], $token, $box['created'])) {
+                throw new ConnectionError('lease_lost');
+            }
+        }
+        $changeState = $box['active'] !== $active || $hasProvisioningName;
+        if ($changeState || ($active && (int)$account['sso'] !== 0)) {
+            $latest = $this->accounts->get($account['id']);
+            if (($latest['lease_token'] ?? null) !== $token) {
+                throw new ConnectionError('lease_lost');
+            }
+            if ($latest['revision'] !== $account['revision']) {
+                return 'pending';
+            }
+        }
+        if ($changeState) {
+            $name = $hasProvisioningName ? $localPart : null;
+            $this->client->setMailboxState($endpoint, $key, $address, $active, $name);
             $current = $this->client->mailbox($endpoint, $key, $address);
-            if ($current === null || $current['created'] !== $box['created'] || $current['active'] !== $active) {
+            if ($current === null || $current['created'] !== $box['created'] || $current['active'] !== $active
+                || ($name !== null && $current['name'] !== $name)) {
                 throw new ConnectionError('status_unconfirmed');
             }
+            $box = $current;
         }
         if ($active && (int)$account['sso'] !== 0) {
             $this->applySso($endpoint, $account, $box, $config);
@@ -202,6 +228,11 @@ final class Lifecycle {
 
     private function endpoint(#[\SensitiveParameter] array $config): Endpoint {
         return new Endpoint($config['url'], $config['domain'], $config['privateIp'] ?? '');
+    }
+
+    private function provisioningName(array $account): string {
+        // A temporary name survives an uncertain create without replacing the template's tags.
+        return 'nc-' . substr(hash('sha256', $account['owner']), 0, 24);
     }
 
     private function owns(array $account): bool {
