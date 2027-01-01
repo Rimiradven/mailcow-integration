@@ -1,0 +1,159 @@
+<?php
+declare(strict_types=1);
+
+style('mailcow_integration', 'admin');
+script('mailcow_integration', 'admin');
+?>
+<?php if ($_['allowed']): ?>
+    <section class="section" id="mailcow-connection" aria-labelledby="mailcow-connection-title">
+        <h2 id="mailcow-connection-title"><?php p($l->t('Mailcow connection')); ?></h2>
+        <form id="mailcow-connection-form" method="post"
+              data-checking="<?php p($l->t('Checking the connection…')); ?>"
+              data-failed="<?php p($l->t('Could not complete the connection check.')); ?>"
+              data-saved-key="<?php p($l->t('API key saved')); ?>">
+            <label for="mailcow-url"><?php p($l->t('Mailcow server URL')); ?></label>
+            <input id="mailcow-url" name="url" type="url" placeholder="https://mail.example.org"
+                   value="<?php p($_['url']); ?>" maxlength="270" required>
+
+            <label for="mailcow-domain"><?php p($l->t('Mail domain')); ?></label>
+            <input id="mailcow-domain" name="domain" type="text" placeholder="example.org"
+                   value="<?php p($_['domain']); ?>" maxlength="253" autocapitalize="off" spellcheck="false"
+                   aria-describedby="mailcow-domain-help" required>
+            <p id="mailcow-domain-help" class="mailcow-field-help">
+                <?php p($l->t('Use the part of the mailbox address after @.')); ?>
+            </p>
+
+            <label for="mailcow-api-key"><?php p($l->t('Mailcow API key')); ?></label>
+            <input id="mailcow-api-key" name="apiKey" type="password" maxlength="256" autocomplete="new-password"
+                   placeholder="<?php p($_['hasKey'] ? $l->t('API key saved') : ''); ?>"
+                   aria-describedby="mailcow-api-help">
+            <p id="mailcow-api-help" class="mailcow-field-help">
+                <?php p($l->t('Use a read-only key for checks or a read/write key to manage mailboxes. Allow the Nextcloud server address in mailcow.')); ?>
+            </p>
+
+            <details<?php if ($_['privateIp'] !== ''): ?> open<?php endif; ?>>
+                <summary><?php p($l->t('Private network')); ?></summary>
+                <label for="mailcow-private-ip"><?php p($l->t('Private IP address')); ?></label>
+                <input id="mailcow-private-ip" name="privateIp" type="text" maxlength="45" autocomplete="off"
+                       value="<?php p($_['privateIp']); ?>" placeholder="192.168.10.20" aria-describedby="mailcow-private-help">
+                <p id="mailcow-private-help" class="mailcow-field-help">
+                    <?php p($l->t('Specify an address reachable from Nextcloud. The hostname in the HTTPS URL must match the certificate.')); ?>
+                </p>
+            </details>
+
+            <label for="mailcow-auto-provision">
+                <input id="mailcow-auto-provision" name="autoProvision" type="checkbox"<?php if ($_['autoProvision']): ?> checked<?php endif; ?>>
+                <?php p($l->t('Manage mailboxes for new and re-enabled local users')); ?>
+            </label>
+            <p class="mailcow-field-help">
+                <?php p($l->t('New mailboxes have a 5 GB quota. Lifecycle updates continue for already managed mailboxes.')); ?>
+            </p>
+
+            <div class="mailcow-actions">
+                <button type="submit" value="check"><?php p($l->t('Check connection')); ?></button>
+                <button type="submit" value="save" class="primary"><?php p($l->t('Save')); ?></button>
+            </div>
+            <p id="mailcow-connection-result" role="status"></p>
+            <p class="mailcow-last-check">
+                <?php p($l->t('Last successful check')); ?>
+                <time id="mailcow-checked-at"<?php if ($_['checkedAt'] !== null): ?> datetime="<?php p(gmdate(DATE_ATOM, $_['checkedAt'])); ?>"<?php endif; ?>>
+                    <?php p($_['checkedAt'] === null ? '—' : gmdate('Y-m-d H:i:s', $_['checkedAt']) . ' UTC'); ?>
+                </time>
+            </p>
+        </form>
+    </section>
+    <section class="section" id="mailcow-webmail" aria-labelledby="mailcow-webmail-title">
+        <h2 id="mailcow-webmail-title"><?php p($l->t('SOGo Webmail')); ?></h2>
+        <form id="mailcow-webmail-form" method="post" data-failed="<?php p($l->t('Could not save the webmail link.')); ?>">
+            <label for="mailcow-webmail-url"><?php p($l->t('Webmail URL')); ?></label>
+            <input id="mailcow-webmail-url" type="url" name="url" maxlength="500" placeholder="https://mail.example.org/SOGo/"
+                   value="<?php p($_['webmailUrl']); ?>" aria-describedby="mailcow-webmail-help">
+            <p id="mailcow-webmail-help" class="mailcow-field-help">
+                <?php p($l->t('The link appears in the Nextcloud navigation. Clear this field to hide it.')); ?>
+            </p>
+            <button type="submit" class="primary"><?php p($l->t('Save link')); ?></button>
+            <p id="mailcow-webmail-result" role="status"></p>
+        </form>
+    </section>
+    <section class="section" id="mailcow-sso" aria-labelledby="mailcow-sso-title">
+        <h2 id="mailcow-sso-title"><?php p($l->t('Sign in with Nextcloud')); ?></h2>
+        <?php if ($_['oidcEndpoints'] === []): ?>
+            <p><?php p($l->t('Enable OIDC Identity Provider 2.6.5 and save the mailcow connection first.')); ?></p>
+        <?php else: ?>
+            <p><?php p($l->t('In mailcow, configure Generic-OIDC with a dedicated confidential client, the openid scope and TLS verification. Turn off mailbox creation at first sign-in.')); ?></p>
+            <dl class="mailcow-endpoints">
+                <dt><?php p($l->t('Authorization endpoint')); ?></dt><dd><code id="mailcow-authorize-url"><?php p($_['oidcEndpoints']['authorize_url']); ?></code></dd>
+                <dt><?php p($l->t('Token endpoint')); ?></dt><dd><code id="mailcow-token-url"><?php p($_['oidcEndpoints']['token_url']); ?></code></dd>
+                <dt><?php p($l->t('UserInfo endpoint')); ?></dt><dd><code id="mailcow-userinfo-url"><?php p($_['oidcEndpoints']['userinfo_url']); ?></code></dd>
+            </dl>
+            <form id="mailcow-sso-form" method="post" data-failed="<?php p($l->t('Could not save SSO settings.')); ?>">
+                <label for="mailcow-oidc-id"><?php p($l->t('OIDC client ID')); ?></label>
+                <input id="mailcow-oidc-id" type="text" name="clientId" maxlength="128" value="<?php p($_['sso']['clientId'] ?? ''); ?>">
+                <label for="mailcow-oidc-redirect"><?php p($l->t('Mailcow redirect URL')); ?></label>
+                <input id="mailcow-oidc-redirect" type="url" name="redirect" maxlength="270" value="<?php p($_['sso']['redirect'] ?? ($_['url'] === '' ? '' : $_['url'] . '/')); ?>">
+                <label for="mailcow-oidc-new">
+                    <input id="mailcow-oidc-new" type="checkbox" name="newMailboxes"<?php if ($_['sso']['newMailboxes'] ?? false): ?> checked<?php endif; ?>>
+                    <?php p($l->t('Enable SSO for newly managed mailboxes')); ?>
+                </label>
+                <p class="mailcow-field-help"><?php p($l->t('Verify existing IMAP and SMTP clients with separate mailcow app passwords before switching an existing mailbox to SSO.')); ?></p>
+                <button type="submit" class="primary"><?php p($l->t('Save SSO settings')); ?></button>
+                <p id="mailcow-sso-result" role="status"></p>
+            </form>
+        <?php endif; ?>
+    </section>
+    <section class="section" id="mailcow-report" aria-labelledby="mailcow-report-title">
+        <h2 id="mailcow-report-title"><?php p($l->t('Mailbox status')); ?></h2>
+        <?php if ($_['mailboxes'] === []): ?>
+            <p><?php p($l->t('No managed mailboxes on this page.')); ?></p>
+        <?php else: ?>
+            <button id="mailcow-report-check" type="button"
+                    data-checking="<?php p($l->t('Checking the mailboxes on this page…')); ?>"
+                    data-complete="<?php p($l->t('Mailbox check finished.')); ?>"
+                    data-failed="<?php p($l->t('Some mailbox checks failed.')); ?>"
+                    data-error="<?php p($l->t('Mailcow could not be checked')); ?>"><?php p($l->t('Check now')); ?></button>
+            <p id="mailcow-report-result" role="status"></p>
+            <div class="mailcow-table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col"><?php p($l->t('Mailbox address')); ?></th>
+                            <th scope="col"><?php p($l->t('Nextcloud account')); ?></th>
+                            <th scope="col"><?php p($l->t('Mailcow status')); ?></th>
+                            <th scope="col"><?php p($l->t('Checked at')); ?></th>
+                            <?php if ($_['sso'] !== null): ?><th scope="col"><?php p($l->t('SSO')); ?></th><?php endif; ?>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($_['mailboxes'] as $row): ?>
+                            <tr data-id="<?php p($row['id']); ?>">
+                                <th scope="row"><?php p($row['address']); ?></th>
+                                <td><?php p(match ((int)$row['wanted']) {
+                                    1 => $l->t('Active'), 0 => $l->t('Disabled'), default => $l->t('Deleted'),
+                                }); ?></td>
+                                <td data-status><?php p($row['status']); ?></td>
+                                <td><time><?php p($row['checked_at'] ? gmdate('Y-m-d H:i:s', (int)$row['checked_at']) . ' UTC' : '—'); ?></time></td>
+                                <?php if ($_['sso'] !== null): ?>
+                                    <td>
+                                        <?php if ((int)$row['sso'] === -1): ?>
+                                            <?php p($l->t('Restoring mailcow login')); ?>
+                                        <?php elseif ((int)$row['wanted'] === 1 && (int)$row['sso'] === 1): ?>
+                                            <button type="button" class="mailcow-change-sso" data-enable="false"><?php p($l->t('Restore mailcow login')); ?></button>
+                                        <?php elseif ((int)$row['wanted'] === 1): ?>
+                                            <button type="button" class="mailcow-change-sso" data-enable="true"><?php p($l->t('Enable SSO')); ?></button>
+                                        <?php else: ?>
+                                            —
+                                        <?php endif; ?>
+                                    </td>
+                                <?php endif; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+        <div class="mailcow-actions">
+            <?php if ($_['previousPage'] !== ''): ?><a class="button" href="<?php p($_['previousPage']); ?>"><?php p($l->t('Previous page')); ?></a><?php endif; ?>
+            <?php if ($_['nextPage'] !== ''): ?><a class="button" href="<?php p($_['nextPage']); ?>"><?php p($l->t('Next page')); ?></a><?php endif; ?>
+        </div>
+    </section>
+<?php endif; ?>

@@ -1,0 +1,38 @@
+# Mailcow Integration
+
+Manage mailcow mailboxes in **Nextcloud → Administration → Mailboxes**. The app ID is `mailcow_integration`. [Русская инструкция](README.md) · [Data handling](PRIVACY.md)
+
+## Setup
+
+1. Install and enable Mailcow Integration on Nextcloud 35. For a manual installation, extract the app archive in the Nextcloud custom apps directory and run `occ app:enable mailcow_integration`.
+2. In **Administration → Mailboxes**, enter the HTTPS address of your mailcow web interface, the mailbox domain and an API key. The server hostname and mailbox domain can differ. The app verifies the certificate against the server hostname even when you pin a private address.
+3. Allow the Nextcloud server's outgoing address in the mailcow API settings. A read-only key can check the connection. Creating mailboxes and changing access require a write-enabled key. Click **Check connection**, then **Save**.
+4. Enable automatic management if you want to create mailboxes for local Nextcloud accounts as they are created or enabled. Test it with a new account whose address is available.
+
+The app maps the lowercase account ID to the configured mailbox domain. New mailboxes have a 5 GiB quota. Set the domain capacity and allowed quota in mailcow before enabling management. Disabling or deleting a linked account disables access to the mailbox and preserves its messages. Where mailcow is temporarily unavailable, Nextcloud background jobs retry the operation. Already linked mailboxes remain managed when enrollment of new accounts is paused.
+
+In **Mailbox status**, click **Check now** to refresh the state of the current page. Existing mailboxes with unverified ownership are reported as conflicts. The legacy import accepts only mailboxes verified by the previous integration.
+
+## Webmail and clients
+
+Enter your SOGo HTTPS URL to add a webmail shortcut to the Nextcloud app menu. To offer Nextcloud sign-in, install OIDC Identity Provider 2.6.5 and create a dedicated confidential client with a single exact HTTPS callback for mailcow. Copy the three URLs displayed under **Sign in with Nextcloud** into mailcow Generic-OIDC. Use the `openid` scope, enable TLS verification and disable automatic mailbox creation at first sign-in. Verify and save the client details in the Mailboxes settings before switching existing mailboxes. Nextcloud enforces the authentication methods configured there, including its second factor.
+
+Gmail, Nextcloud Mail and other IMAP or SMTP clients use a separate mailcow app password. Add the account to Nextcloud Mail manually with that password. Check incoming and outgoing authentication before switching an existing mailbox to SSO.
+
+## Compatibility and support
+
+The declared compatibility range is Nextcloud 35. The integration suite was exercised on Nextcloud 35.0.3.2 with PHP 8.5.13. The full OIDC suite uses Identity Provider 2.6.5 and a test mailcow API. Older Nextcloud versions and other versions of the OIDC provider are outside the tested range.
+
+Report bugs in this repository. Include the Nextcloud and mailcow versions and the result shown in Mailboxes. Redact API keys, OIDC secrets, passwords and real mailbox addresses from diagnostic excerpts.
+
+## Development
+
+Run the integration suite in an isolated Docker network with an installed Nextcloud 35 Apache image.
+
+```bash
+bash tests/isolated.sh nextcloud:35-apache
+```
+
+Set `LAB_OIDC_APP_DIR` to an extracted copy of OIDC Identity Provider 2.6.5 to exercise SSO. Set `LAB_RELEASE_ARCHIVE` to test an application archive on a clean installation.
+
+Licensed under AGPL-3.0-or-later. See [COPYING](mailcow_integration/COPYING).

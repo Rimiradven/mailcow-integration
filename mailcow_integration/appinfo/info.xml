@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+    <id>mailcow_integration</id>
+    <name>Mailcow Integration</name>
+    <summary>Manage mailcow mailboxes from Nextcloud</summary>
+    <summary lang="ru">Управляйте ящиками mailcow из Nextcloud</summary>
+    <description>Connect your own mailcow server from Administration → Mailboxes. Create mailboxes for local Nextcloud accounts and update mailbox access when those accounts are disabled or enabled. Check mailbox status on demand and add a SOGo webmail link to the app menu. Optionally use Nextcloud sign-in for mailcow through a dedicated OIDC client. Connect IMAP and SMTP clients with mailcow app passwords.</description>
+    <description lang="ru">Подключите свой сервер mailcow в разделе «Администрирование → Почтовые ящики». Создавайте ящики для локальных аккаунтов Nextcloud и управляйте доступом при отключении и включении аккаунтов. Проверяйте состояние ящиков и добавляйте ссылку SOGo в меню приложений. При необходимости настройте вход в mailcow через выделенный клиент OIDC. Для IMAP и SMTP используйте пароли приложений mailcow.</description>
+    <version>0.3.0</version>
+    <licence>AGPL-3.0-or-later</licence>
+    <author>Mailcow Integration contributors</author>
+    <namespace>MailcowIntegration</namespace>
+    <documentation>
+        <admin>https://github.com/Rimiradven/mailcow-integration/blob/main/README.en.md#setup</admin>
+    </documentation>
+    <category>integration</category>
+    <website>https://github.com/Rimiradven/mailcow-integration</website>
+    <bugs>https://github.com/Rimiradven/mailcow-integration/issues</bugs>
+    <repository type="git">https://github.com/Rimiradven/mailcow-integration</repository>
+    <dependencies>
+        <nextcloud min-version="35" max-version="35"/>
+    </dependencies>
+    <background-jobs>
+        <job>OCA\MailcowIntegration\BackgroundJob\RetryMailboxes</job>
+    </background-jobs>
+    <commands>
+        <command>OCA\MailcowIntegration\Command\LegacyCandidates</command>
+        <command>OCA\MailcowIntegration\Command\ImportLegacy</command>
+    </commands>
+    <settings>
+        <admin>OCA\MailcowIntegration\Settings\Admin</admin>
+        <admin-section>OCA\MailcowIntegration\Settings\Section</admin-section>
+    </settings>
+</info>

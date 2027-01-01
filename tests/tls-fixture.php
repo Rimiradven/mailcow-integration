@@ -1,0 +1,96 @@
+<?php
+declare(strict_types=1);
+
+$context = stream_context_create(['ssl' => [
+    'local_cert' => '/fixture/server.crt',
+    'local_pk' => '/fixture/server.key',
+]]);
+$socket = stream_socket_server('tls://0.0.0.0:8443', $errno, $error, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, $context);
+if ($socket === false) {
+    exit(1);
+}
+echo "TLS fixture ready\n";
+$mailboxes = [
+    'reserved@example.org' => ['username' => 'reserved@example.org', 'created' => 'fixture-reserved', 'active_int' => 1, 'authsource' => 'mailcow'],
+    'mailcow-lab-user@example.org' => ['username' => 'mailcow-lab-user@example.org', 'created' => 'fixture-legacy', 'active_int' => 1, 'authsource' => 'generic-oidc'],
+];
+$sequence = 0;
+$retryOnce = true;
+$oidcEndpoints = [];
+while (true) {
+    $connection = @stream_socket_accept($socket, 10);
+    if ($connection === false) {
+        continue;
+    }
+    stream_set_timeout($connection, 2);
+    $line = trim((string)@fgets($connection, 4096));
+    $headers = [];
+    while (($header = fgets($connection, 4096)) !== false && trim($header) !== '') {
+        [$name, $value] = explode(':', $header, 2);
+        $headers[strtolower($name)] = trim($value);
+    }
+    $logged = explode(' ', $line, 3);
+    echo ($logged[0] ?? '?'), ' ', ($logged[1] ?? '?'), PHP_EOL;
+    $method = $logged[0] ?? '';
+    $path = $logged[1] ?? '';
+    $bytes = (int)($headers['content-length'] ?? 0);
+    $input = $bytes > 0 ? json_decode(stream_get_contents($connection, $bytes), true) : [];
+    $status = '200 OK';
+    $location = '';
+    $body = '[]';
+    if (!hash_equals((string)getenv('LAB_API_KEY'), $headers['x-api-key'] ?? '')) {
+        $status = '403 Forbidden';
+    } elseif ($line === 'GET /api/v1/get/domain/example.org HTTP/1.1') {
+        $body = '{"domain_name":"example.org","active_int":1}';
+    } elseif ($line === 'GET /api/v1/get/domain/inactive.example.org HTTP/1.1') {
+        $body = '{"domain_name":"inactive.example.org","active_int":0}';
+    } elseif ($line === 'GET /api/v1/get/domain/redirect.example.org HTTP/1.1') {
+        $status = '302 Found';
+        $location = "Location: /must-not-follow\r\n";
+    } elseif ($line === 'GET /api/v1/get/domain/large.example.org HTTP/1.1') {
+        $body = str_repeat(' ', 132000);
+    } elseif ($line === 'GET /api/v1/get/domain/unavailable.example.org HTTP/1.1') {
+        $status = '503 Service Unavailable';
+    } elseif ($line === 'GET /api/v1/get/identity-provider HTTP/1.1') {
+        $body = json_encode([
+            'authsource' => 'generic-oidc', 'ignore_ssl_error' => '', 'login_provisioning' => false,
+            'client_id' => getenv('LAB_OIDC_CLIENT'), 'redirect_url' => 'https://mailcow.test:8443/',
+            'client_scopes' => 'openid',
+        ] + $oidcEndpoints, JSON_THROW_ON_ERROR);
+    } elseif ($method === 'GET' && str_starts_with($path, '/api/v1/get/mailbox/')) {
+        $address = rawurldecode(substr($path, strlen('/api/v1/get/mailbox/')));
+        $body = json_encode($mailboxes[$address] ?? [], JSON_THROW_ON_ERROR);
+    } elseif ($method === 'POST' && $path === '/api/v1/add/mailbox') {
+        $address = ($input['local_part'] ?? '') . '@' . ($input['domain'] ?? '');
+        if ($address === 'retry-lab@example.org' && $retryOnce) {
+            $retryOnce = false;
+            $status = '503 Service Unavailable';
+        } elseif (($input['quota'] ?? null) !== 5120 || ($input['password'] ?? '') !== ($input['password2'] ?? null)
+            || strlen($input['password'] ?? '') < 32 || isset($mailboxes[$address])) {
+            $body = '[{"type":"danger","msg":"invalid_request"}]';
+        } else {
+            $mailboxes[$address] = ['username' => $address, 'created' => 'fixture-' . ++$sequence, 'active_int' => 1, 'authsource' => 'mailcow'];
+            $body = '[{"type":"success"}]';
+        }
+    } elseif ($method === 'POST' && $path === '/api/v1/edit/mailbox') {
+        $address = $input['items'][0] ?? '';
+        $active = $input['attr']['active'] ?? null;
+        if (isset($mailboxes[$address]) && in_array($active, ['0', '1'], true) && array_keys($input['attr']) === ['active']) {
+            $mailboxes[$address]['active_int'] = (int)$active;
+            $body = '[{"type":"success"}]';
+        } elseif (isset($mailboxes[$address]) && array_keys($input['attr'] ?? []) === ['authsource']
+            && in_array($input['attr']['authsource'], ['generic-oidc', 'mailcow'], true)) {
+            $mailboxes[$address]['authsource'] = $input['attr']['authsource'];
+            $body = '[{"type":"success"}]';
+        } else {
+            $body = '[{"type":"danger","msg":"invalid_request"}]';
+        }
+    } elseif ($method === 'POST' && $path === '/fixture/remove' && ($input['address'] ?? '') === 'mailbox-lab@example.org') {
+        unset($mailboxes['mailbox-lab@example.org']);
+    } elseif ($method === 'POST' && $path === '/fixture/oidc') {
+        $oidcEndpoints = array_intersect_key($input ?? [], array_flip(['authorize_url', 'token_url', 'userinfo_url']));
+    }
+    @fwrite($connection, "HTTP/1.1 $status\r\n$location"
+        . "Content-Type: application/json\r\nConnection: close\r\nContent-Length: " . strlen($body) . "\r\n\r\n" . $body);
+    fclose($connection);
+}

@@ -1,0 +1,19 @@
+# Data handling
+
+The integration runs on the operator's Nextcloud instance. It sends mailbox checks, creation and access updates to the mailcow host configured by the administrator. The app has no analytics, telemetry or external backend of its own.
+
+Nextcloud stores the chosen mailcow address and domain, the API key in encrypted application configuration, and the identifiers and state of managed mailbox bindings. Mailcow receives the API key over verified HTTPS and the address and mailbox settings needed for each operation. For a new mailbox, the app generates a random initial password for mailcow.
+
+When optional OIDC is enabled, mailcow requests the identity of the linked mailbox from Nextcloud. The response is limited to the currently enabled user and an active mailbox bound to that user, and requires a valid access token for the configured mailcow client. Nextcloud passwords, security key registrations and second-factor secrets stay with Nextcloud. Mail content remains on the mail server and is not accessed by this integration.
+
+The app stores binding state to retry failed requests and prevent a reused Nextcloud account ID from claiming an earlier mailbox. Disabling or deleting a Nextcloud account disables the mailbox without deleting mail. The operator manages mail retention and removal in mailcow. Remove or revoke the integration's API key in mailcow when decommissioning it.
+
+# Обработка данных
+
+Интеграция работает на сервере Nextcloud администратора. Она обращается к настроенному mailcow для проверки, создания и изменения доступности ящиков. В приложении нет аналитики, телеметрии или собственного внешнего сервера.
+
+Nextcloud хранит адрес сервера и домен mailcow, ключ API в зашифрованной конфигурации и состояние привязок. Mailcow получает ключ API по HTTPS с проверкой сертификата и параметры, необходимые для конкретной операции. При создании ящика приложение задаёт случайный начальный пароль в mailcow.
+
+При входе через OIDC mailcow запрашивает у Nextcloud идентификатор связанного ящика. Ответ выдаётся только для действующего токена настроенного клиента, включённого пользователя и его активного ящика. Пароли Nextcloud, данные регистрации ключей безопасности и секреты второго фактора остаются в Nextcloud. Интеграция не читает письма.
+
+Состояние привязки хранится для повтора операций после сбоя и защиты старых ящиков при повторном использовании логина. При отключении или удалении пользователя доступ к ящику отключается, письма сохраняются. Срок хранения и удаление писем задаёт администратор mailcow. При выводе интеграции из эксплуатации отзовите её ключ API в mailcow.
