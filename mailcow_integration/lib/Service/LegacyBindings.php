@@ -65,9 +65,9 @@ final class LegacyBindings {
         $newOwner = substr(hash('sha256', 'mailcow_integration/legacy/' . $legacyOwner), 0, 32);
         $enabled = $user->isEnabled();
         $needsDisable = !$enabled && $box['active'];
-        $row = $this->accounts->get($id);
+        $row = $this->accounts->get($id) ?? $this->accounts->forUser($uid, $target);
         if ($row !== null) {
-            if ($row['uid'] !== $uid || $row['owner'] !== $newOwner || $row['target'] !== $target
+            if ($row['id'] !== $id || $row['uid'] !== $uid || $row['owner'] !== $newOwner || $row['target'] !== $target
                 || $row['mailbox_created'] !== $created || (int)$row['wanted'] === Accounts::RETIRED
                 || ($owner !== '' && $owner !== $newOwner)) {
                 return 'address_in_use';

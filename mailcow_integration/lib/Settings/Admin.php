@@ -5,7 +5,10 @@ namespace OCA\MailcowIntegration\Settings;
 
 use OCA\MailcowIntegration\Service\ConnectionStore;
 use OCA\MailcowIntegration\Service\Accounts;
+use OCA\MailcowIntegration\Service\ClientSettings;
+use OCA\MailcowIntegration\Service\Lifecycle;
 use OCA\MailcowIntegration\Service\OidcProvider;
+use OCA\MailcowIntegration\Service\ProvisioningRules;
 use OCA\MailcowIntegration\Service\SsoSettings;
 use OCA\MailcowIntegration\Service\Webmail;
 use OCP\AppFramework\Http\TemplateResponse;
@@ -27,6 +30,9 @@ final class Admin implements ISettings {
         private IURLGenerator $urls,
         private OidcProvider $oidc,
         private SsoSettings $sso,
+        private Lifecycle $lifecycle,
+        private ClientSettings $clients,
+        private ProvisioningRules $rules,
     ) {}
 
     public function getSection(): string {
@@ -46,6 +52,8 @@ final class Admin implements ISettings {
         $rows = $allowed ? $this->accounts->page($page) : [];
         $next = count($rows) > 25;
         foreach ($rows as &$row) {
+            $row['canRetry'] = $this->lifecycle->needsRetry($row);
+            $row['desired'] = $this->labels->desired((int)$row['wanted']);
             $row['hint'] = $this->labels->hint($row['status'], (int)$row['wanted']);
             $row['status'] = $this->labels->status($row['status']);
         }
@@ -64,6 +72,9 @@ final class Admin implements ISettings {
             'nextPage' => $next ? $this->pageUrl($page + 1) : '',
             'oidcEndpoints' => $allowed ? $this->oidc->endpoints() : [],
             'sso' => $allowed ? $this->sso->load() : null,
+            'clients' => $allowed ? $this->clients->load() : ['host' => '', 'smtp' => 465],
+            'rules' => $allowed ? $this->rules->load() : ['restricted' => false, 'rules' => []],
+            'maxRules' => ProvisioningRules::MAX_RULES,
         ], '');
     }
 

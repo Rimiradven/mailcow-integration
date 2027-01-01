@@ -22,6 +22,36 @@ final class MailboxLabels {
         };
     }
 
+    public function desired(int $wanted): string {
+        return match ($wanted) {
+            Accounts::ACTIVE => $this->l10n->t('Active'),
+            Accounts::DISABLED => $this->l10n->t('Disabled'),
+            default => $this->l10n->t('Deleted'),
+        };
+    }
+
+    public function source(string $source): string {
+        return match ($source) {
+            'manual' => $this->l10n->t('Manual retry'),
+            'scheduled' => $this->l10n->t('Scheduled retry'),
+            'wizard' => $this->l10n->t('Mailbox onboarding'),
+            'sso' => $this->l10n->t('Authentication change'),
+            default => $this->l10n->t('Nextcloud account event'),
+        };
+    }
+
+    public function reason(string $reason): string {
+        return match ($reason) {
+            '' => '',
+            'timeout' => $this->l10n->t('The connection to mailcow timed out.'),
+            'tls_error' => $this->l10n->t('The TLS connection could not be verified. Check the hostname and the certificate chain.'),
+            'api_unavailable' => $this->l10n->t('The mailcow API is temporarily unavailable.'),
+            'api_rejected', 'write_rejected' => $this->status('write_failed'),
+            'creation_unconfirmed', 'status_unconfirmed' => $this->l10n->t('Mailcow did not confirm the requested change.'),
+            default => $this->l10n->t('Check the mailcow connection for more information.'),
+        };
+    }
+
     public function hint(string $status, int $wanted): string {
         return match ($status) {
             'active' => $wanted !== Accounts::ACTIVE

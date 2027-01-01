@@ -20,6 +20,14 @@ final class Accounts {
         return $query->executeQuery()->fetchAssociative() ?: null;
     }
 
+    public function forUser(string $uid, string $target): ?array {
+        $query = $this->db->getQueryBuilder();
+        $query->select('*')->from(self::TABLE)
+            ->where($query->expr()->eq('uid', $query->createNamedParameter($uid)))
+            ->andWhere($query->expr()->eq('target', $query->createNamedParameter($target)));
+        return $query->executeQuery()->fetchAssociative() ?: null;
+    }
+
     public function enroll(string $id, array $fields): bool {
         return $this->db->insertIgnoreConflict(self::TABLE, [
             'id' => $id,
@@ -29,9 +37,13 @@ final class Accounts {
     }
 
     public function signal(array $account, int $wanted): void {
-        $query = $this->update($account['id'], [
+        $fields = [
             'wanted' => $wanted, 'revision' => bin2hex(random_bytes(16)), 'status' => 'pending', 'due' => time(),
-        ]);
+        ];
+        if ($wanted !== (int)$account['wanted']) {
+            $fields['failure_since'] = 0;
+        }
+        $query = $this->update($account['id'], $fields);
         $query->andWhere($query->expr()->neq('wanted', $query->createNamedParameter(self::RETIRED, IQueryBuilder::PARAM_INT)));
         $query->executeStatement();
     }
@@ -68,20 +80,60 @@ final class Accounts {
         return $this->leasedUpdate($id, $token, ['mailbox_created' => $created])->executeStatement() === 1;
     }
 
-    public function complete(string $id, string $token, string $revision, string $status, bool $retry, bool $restored): bool {
+    public function complete(array $account, string $token, string $status, int $at, int $nextAt, bool $restored): bool {
+        $failed = !in_array($status, ['active', 'disabled', 'missing', 'pending'], true);
         $fields = [
-            'status' => $status, 'checked_at' => time(), 'due' => $retry ? time() + 60 : 0,
+            'status' => $status, 'checked_at' => $at, 'due' => $nextAt,
+            'failure_since' => $failed ? ((int)$account['failure_since'] ?: $at) : 0,
         ];
         if ($restored) {
             $fields['sso'] = 0;
         }
-        $query = $this->leasedUpdate($id, $token, $fields);
-        $query->andWhere($query->expr()->eq('revision', $query->createNamedParameter($revision)));
+        $query = $this->leasedUpdate($account['id'], $token, $fields);
+        $query->andWhere($query->expr()->eq('revision', $query->createNamedParameter($account['revision'])));
         return $query->executeStatement() === 1;
     }
 
     public function release(string $id, string $token): void {
         $this->leasedUpdate($id, $token, ['lease_until' => 0, 'lease_token' => ''])->executeStatement();
+    }
+
+    public function queueRetry(array $account): bool {
+        $now = time();
+        $query = $this->update($account['id'], ['due' => $now]);
+        $query->andWhere($query->expr()->eq('revision', $query->createNamedParameter($account['revision'])))
+            ->andWhere($query->expr()->eq('checked_at', $query->createNamedParameter((int)$account['checked_at'])))
+            ->andWhere($query->expr()->lte('lease_until', $query->createNamedParameter($now)));
+        return $query->executeStatement() === 1;
+    }
+
+    public function needsAlert(int $before): array {
+        $query = $this->db->getQueryBuilder();
+        $query->select('id', 'address', 'failure_since')->from(self::TABLE)
+            ->where($query->expr()->lte('wanted', $query->createNamedParameter(self::DISABLED)))
+            ->andWhere($query->expr()->gt('failure_since', $query->createNamedParameter(0)))
+            ->andWhere($query->expr()->lte('failure_since', $query->createNamedParameter($before)))
+            ->andWhere($query->expr()->eq('alerted_at', $query->createNamedParameter(0)))
+            ->orderBy('failure_since')->setMaxResults(25);
+        return $query->executeQuery()->fetchAllAssociative();
+    }
+
+    public function resolvedAlerts(): array {
+        $query = $this->db->getQueryBuilder();
+        $query->select('id', 'failure_since')->from(self::TABLE)
+            ->where($query->expr()->eq('failure_since', $query->createNamedParameter(0)))
+            ->andWhere($query->expr()->gt('alerted_at', $query->createNamedParameter(0)))
+            ->setMaxResults(25);
+        return $query->executeQuery()->fetchAllAssociative();
+    }
+
+    public function setAlert(array $account, int $at): bool {
+        $query = $this->update($account['id'], ['alerted_at' => $at]);
+        $query->andWhere($query->expr()->eq('failure_since', $query->createNamedParameter((int)$account['failure_since'])));
+        $expected = $at === 0 ? $query->expr()->gt('alerted_at', $query->createNamedParameter(0))
+            : $query->expr()->eq('alerted_at', $query->createNamedParameter(0));
+        $query->andWhere($expected);
+        return $query->executeStatement() === 1;
     }
 
     public function recordObservation(string $id, string $revision, string $status, int $checkedAt): void {
@@ -114,7 +166,7 @@ final class Accounts {
 
     public function page(int $page, int $size = 25): array {
         $query = $this->db->getQueryBuilder();
-        $query->select('id', 'address', 'wanted', 'status', 'checked_at', 'sso')->from(self::TABLE)
+        $query->select('id', 'address', 'wanted', 'status', 'checked_at', 'sso', 'due')->from(self::TABLE)
             ->orderBy('address')->setFirstResult($page * $size)->setMaxResults($size + 1);
         return $query->executeQuery()->fetchAllAssociative();
     }

@@ -13,17 +13,27 @@ The app maps the lowercase account ID to the configured mailbox domain. New mail
 
 In **Mailbox status**, click **Check now** to refresh the state of the current page. Existing mailboxes with unverified ownership are reported as conflicts. The legacy import accepts only mailboxes verified by the previous integration.
 
+**Operation log** shows up to ten recent operations per mailbox, including the origin, desired state, outcome and the next retry. Operations are retained for 30 days. **Retry operation** runs the usual ownership checks and uses the existing retry queue. Nextcloud notifies administrators about a connection or mailbox disable failure that persists for at least 15 minutes.
+
+Use **Mailboxes for existing users** to preview addresses and select enabled local users with available addresses. Enrollment rechecks availability, policy and quota. For an address already in use, verify ownership before using the legacy import.
+
+**Enrollment rules** select a domain and quota for new enrollments using the first matching Nextcloud group. You can restrict enrollment to users with a matching rule. Otherwise, unmatched users use the default mail domain and 5 GiB quota. Group changes leave existing bindings and quotas in place.
+
 ## Webmail and clients
 
 Enter your SOGo HTTPS URL to add a webmail shortcut to the Nextcloud app menu. To offer Nextcloud sign-in, install OIDC Identity Provider 2.6.5 and create a dedicated confidential client with a single exact HTTPS callback for mailcow. Copy the three URLs displayed under **Sign in with Nextcloud** into mailcow Generic-OIDC. Use the `openid` scope, enable TLS verification and disable automatic mailbox creation at first sign-in. Verify and save the client details in the Mailboxes settings before switching existing mailboxes. Nextcloud enforces the authentication methods configured there, including its second factor.
 
 Gmail, Nextcloud Mail and other IMAP or SMTP clients use a separate mailcow app password. Add the account to Nextcloud Mail manually with that password. Check incoming and outgoing authentication before switching an existing mailbox to SSO.
 
+Users with an active managed mailbox can find their address, server, IMAP and SMTP ports, and app password instructions under **Personal settings → Mail client settings**. The administrator can specify a client-facing hostname and SMTP port in **Administration → Mailboxes**.
+
 A new SSO mailbox stays disabled until mailcow confirms its authentication setup. Nextcloud retries after a temporary failure. Queued SSO mailboxes count when checking whether the SSO connection can be removed.
 
 ## Troubleshooting
 
 In **Administration → Mailboxes**, follow the hint shown next to the error. After correcting the settings, use **Check connection** or **Check now** in the report. **Check now** reads mailbox state for the current page. [Nextcloud Cron](https://docs.nextcloud.com/server/stable/admin_manual/configuration_server/background_jobs_configuration.html) processes queued changes.
+
+The connection diagnostics show the result of each step. The downloadable JSON contains the check time and result codes. It excludes server addresses, credentials and API replies.
 
 | Error | What to check |
 | --- | --- |

@@ -35,6 +35,8 @@ final class ConnectionController extends Controller {
     }
 
     private function verify(bool $save): JSONResponse {
+        $endpoint = null;
+        $checked = false;
         try {
             $endpoint = new Endpoint($this->input('url'), $this->input('domain'), $this->input('privateIp'));
             $key = trim($this->input('apiKey'));
@@ -50,22 +52,75 @@ final class ConnectionController extends Controller {
                 $key = $stored['apiKey'];
             }
             $result = $this->client->checkDomain($endpoint, $key);
+            $checked = true;
             if ($save) {
                 $this->store->save($endpoint, $key, $result['checkedAt'], $this->input('autoProvision') === 'on');
             }
             return new JSONResponse([
                 'domain' => $result['domain'], 'checkedAt' => $result['checkedAt'],
                 'message' => $save ? $this->l10n->t('Connection saved.') : $this->l10n->t('The API is reachable and the mail domain is active.'),
+                'diagnostics' => $this->diagnostics($endpoint, ''),
             ]);
         } catch (ConnectionError $e) {
             $reason = $e->getMessage();
-            return new JSONResponse(['message' => $this->explain($reason), 'hint' => $this->hint($reason)], Http::STATUS_BAD_REQUEST);
+            return new JSONResponse([
+                'message' => $this->explain($reason), 'hint' => $this->hint($reason),
+                'diagnostics' => $this->diagnostics($endpoint, $reason),
+            ], Http::STATUS_BAD_REQUEST);
         } catch (\Throwable) {
             return new JSONResponse([
                 'message' => $this->l10n->t('Could not complete the connection check.'),
                 'hint' => $this->l10n->t('Check the Nextcloud log for this request, then retry.'),
+                'diagnostics' => $this->diagnostics($endpoint, $checked ? 'save_error' : 'internal_error'),
             ], Http::STATUS_SERVICE_UNAVAILABLE);
         }
+    }
+
+    private function diagnostics(?Endpoint $endpoint, string $reason): array {
+        $steps = [
+            'settings' => $this->l10n->t('Connection settings'),
+            'dns' => $this->l10n->t('DNS and private address'),
+            'https' => $this->l10n->t('HTTPS connection'),
+            'tls' => $this->l10n->t('TLS certificate'),
+            'api' => $this->l10n->t('Mailcow API'),
+            'domain' => $this->l10n->t('Mail domain'),
+        ];
+        $failedAt = match ($reason) {
+            '' => null,
+            'save_error' => 'save',
+            'dns_error', 'private_ip_required' => 'dns',
+            'timeout', 'connection_error' => 'https',
+            'tls_error' => 'tls',
+            'api_rejected', 'api_unavailable', 'unexpected_reply', 'unexpected_status' => 'api',
+            'domain_missing', 'domain_inactive' => 'domain',
+            default => 'settings',
+        };
+        if ($failedAt === 'save') {
+            $steps['save'] = $this->l10n->t('Saving connection settings');
+        }
+        $items = [];
+        $skipped = false;
+        foreach ($steps as $key => $label) {
+            $state = match (true) {
+                $skipped => 'skipped',
+                $key === $failedAt => 'failed',
+                $key === 'dns' && $endpoint?->privateIp !== null => 'private',
+                default => 'passed',
+            };
+            $items[] = ['step' => $key, 'label' => $label, 'state' => $state, 'result' => match ($state) {
+                'failed' => $this->l10n->t('Failed'),
+                'skipped' => $this->l10n->t('Not checked'),
+                'private' => $this->l10n->t('Configured private address used'),
+                default => $this->l10n->t('Passed'),
+            }];
+            $skipped = $skipped || $key === $failedAt;
+        }
+        return [
+            'checkedAt' => gmdate(DATE_ATOM),
+            'result' => $reason === '' ? 'passed' : 'failed',
+            'reason' => $failedAt === 'settings' ? 'settings' : $reason,
+            'steps' => $items,
+        ];
     }
 
     private function input(string $name): string {
