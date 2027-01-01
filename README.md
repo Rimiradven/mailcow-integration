@@ -40,24 +40,24 @@ Mailcow Integration связывает локальные аккаунты Nextc
 
 ### 1. Получите пакет
 
-Эта инструкция описывает версию **0.4.3**. Публикация в Nextcloud App Store ожидает сертификат. В GitHub Releases сейчас доступен ранний кандидат 0.3.0. Для функций из этой инструкции соберите пакет 0.4.3 из проверенного коммита. [Заявка на сертификат](https://github.com/nextcloud/app-certificate-requests/pull/1692) · [Ранний кандидат 0.3.0](https://github.com/Rimiradven/mailcow-integration/releases/tag/v0.3.0-rc.1)
+Эта инструкция описывает версию **0.4.4**. Публикация в Nextcloud App Store ожидает сертификат. В GitHub Releases сейчас доступен ранний кандидат 0.3.0. Для функций из этой инструкции соберите пакет 0.4.4 из проверенного коммита. [Заявка на сертификат](https://github.com/nextcloud/app-certificate-requests/pull/1692) · [Ранний кандидат 0.3.0](https://github.com/Rimiradven/mailcow-integration/releases/tag/v0.3.0-rc.1)
 
 ```bash
 git clone https://github.com/Rimiradven/mailcow-integration.git
 cd mailcow-integration
-git checkout --detach e43c83e153962d22f41730bca17156c48dce6093
+git checkout --detach b9b820161b5145d7162c892b98156ac1dde74a33
 python3 tools/release.py --output dist
-(cd dist && sha256sum -c mailcow_integration-0.4.3-draft.tar.gz.sha256)
+(cd dist && sha256sum -c mailcow_integration-0.4.4-draft.tar.gz.sha256)
 ```
 
-Команда создаст `dist/mailcow_integration-0.4.3-draft.tar.gz` и файл с контрольной суммой SHA-256. Скопируйте архив на сервер Nextcloud.
+Команда создаст `dist/mailcow_integration-0.4.4-draft.tar.gz` и файл с контрольной суммой SHA-256. Скопируйте архив на сервер Nextcloud.
 
 ### 2. Включите приложение
 
 При первой установке распакуйте архив в каталог пользовательских приложений из `apps_paths` в конфигурации Nextcloud. В примере ниже Nextcloud установлен в `/var/www/html`, пользовательские приложения хранятся в `custom_apps`, а веб-сервер работает от имени `www-data`. Подставьте пути и имя пользователя вашей установки.
 
 ```bash
-tar -xzf /путь/к/mailcow_integration-0.4.3-draft.tar.gz -C /var/www/html/custom_apps
+tar -xzf /путь/к/mailcow_integration-0.4.4-draft.tar.gz -C /var/www/html/custom_apps
 sudo -u www-data php /var/www/html/occ app:enable mailcow_integration
 ```
 
@@ -195,7 +195,7 @@ docker exec -i -u www-data -w /var/www/html "$NEXTCLOUD" \
 
 ## Проверки и поддержка
 
-Для версии 0.4.3 прошли три прогона на Nextcloud 35.0.3 с OIDC Identity Provider 2.6.5. Это чистая установка на SQLite, чистая установка на PostgreSQL и обновление с 0.3.0 на PostgreSQL. Почтовый API на стенде имитируется. [Результаты GitHub Actions](https://github.com/Rimiradven/mailcow-integration/actions/runs/53162399048)
+Для версии 0.4.4 прошли три прогона на Nextcloud 35.0.3 с OIDC Identity Provider 2.6.5. Это чистая установка на SQLite, чистая установка на PostgreSQL и обновление с 0.3.0 на PostgreSQL. Почтовый API на стенде имитируется. [Результаты GitHub Actions](https://github.com/Rimiradven/mailcow-integration/actions/runs/53163856959)
 
 Для локальной проверки загрузите Docker-образ Nextcloud 35 Apache и запустите тестовый стенд. Скрипт создаёт временные контейнеры и использует отдельную внутреннюю сеть.
 
