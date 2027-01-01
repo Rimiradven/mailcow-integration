@@ -178,17 +178,17 @@ final class Lifecycle {
                 throw new ConnectionError('lease_lost');
             }
         }
-        $changeState = $box['active'] !== $active || $hasProvisioningName;
-        if ($changeState || ($active && (int)$account['sso'] !== 0)) {
-            $latest = $this->accounts->get($account['id']);
-            if (($latest['lease_token'] ?? null) !== $token) {
-                throw new ConnectionError('lease_lost');
-            }
-            if ($latest['revision'] !== $account['revision']) {
+        if ($active && (int)$account['sso'] !== 0) {
+            if (!$this->hasCurrentRevision($account, $token)) {
                 return 'pending';
             }
+            $box = $this->applySso($endpoint, $account, $box, $config);
         }
-        if ($changeState) {
+        $hasProvisioningName = $box['name'] === $provisioningName;
+        if ($box['active'] !== $active || $hasProvisioningName) {
+            if (!$this->hasCurrentRevision($account, $token)) {
+                return 'pending';
+            }
             $name = $hasProvisioningName ? $localPart : null;
             $this->client->setMailboxState($endpoint, $key, $address, $active, $name);
             $current = $this->client->mailbox($endpoint, $key, $address);
@@ -196,19 +196,15 @@ final class Lifecycle {
                 || ($name !== null && $current['name'] !== $name)) {
                 throw new ConnectionError('status_unconfirmed');
             }
-            $box = $current;
-        }
-        if ($active && (int)$account['sso'] !== 0) {
-            $this->applySso($endpoint, $account, $box, $config);
         }
         return $active ? 'active' : 'disabled';
     }
 
-    private function applySso(Endpoint $endpoint, array $account, array $box, #[\SensitiveParameter] array $config): void {
+    private function applySso(Endpoint $endpoint, array $account, array $box, #[\SensitiveParameter] array $config): array {
         $enable = (int)$account['sso'] === 1;
         $source = $enable ? 'generic-oidc' : 'mailcow';
         if ($box['authsource'] === $source) {
-            return;
+            return $box;
         }
         if (!in_array($box['authsource'], ['mailcow', 'generic-oidc'], true)) {
             throw new ConnectionError('write_rejected');
@@ -224,6 +220,15 @@ final class Lifecycle {
         if ($current === null || $current['created'] !== $box['created'] || $current['authsource'] !== $source) {
             throw new ConnectionError('status_unconfirmed');
         }
+        return $current;
+    }
+
+    private function hasCurrentRevision(array $account, string $token): bool {
+        $latest = $this->accounts->get($account['id']);
+        if (($latest['lease_token'] ?? null) !== $token) {
+            throw new ConnectionError('lease_lost');
+        }
+        return $latest['revision'] === $account['revision'];
     }
 
     private function endpoint(#[\SensitiveParameter] array $config): Endpoint {

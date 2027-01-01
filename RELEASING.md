@@ -4,7 +4,7 @@
 
 ```bash
 python3 tools/release.py --output dist
-LAB_RELEASE_ARCHIVE="$PWD/dist/mailcow_integration-0.3.1-draft.tar.gz" \
+LAB_RELEASE_ARCHIVE="$PWD/dist/mailcow_integration-0.3.2-draft.tar.gz" \
   bash tests/isolated.sh nextcloud:35-apache
 ```
 

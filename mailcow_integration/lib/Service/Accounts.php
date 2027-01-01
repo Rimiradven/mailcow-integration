@@ -46,10 +46,14 @@ final class Accounts {
 
     public function hasSso(): bool {
         $query = $this->db->getQueryBuilder();
+        $expr = $query->expr();
         $query->select('id')->from(self::TABLE)
-            ->where($query->expr()->neq('sso', $query->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
-            ->andWhere($query->expr()->neq('mailbox_created', $query->createNamedParameter('')))
-            ->andWhere($query->expr()->neq('wanted', $query->createNamedParameter(self::RETIRED, IQueryBuilder::PARAM_INT)))
+            ->where($expr->neq('sso', $query->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+            ->andWhere($expr->neq('wanted', $query->createNamedParameter(self::RETIRED, IQueryBuilder::PARAM_INT)))
+            ->andWhere($expr->orX(
+                $expr->neq('mailbox_created', $query->createNamedParameter('')),
+                $expr->gt('due', $query->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
+            ))
             ->setMaxResults(1);
         return $query->executeQuery()->fetchOne() !== false;
     }

@@ -53,7 +53,7 @@
         "Save SSO settings": "Сохранить настройки SSO",
         "Could not save SSO settings.": "Не удалось сохранить настройки SSO.",
         "SSO settings saved.": "Настройки SSO сохранены.",
-        "Managed mailboxes still use this SSO connection.": "Это подключение SSO используется привязанными ящиками.",
+        "Existing or pending mailboxes still need this SSO connection.": "Эта настройка SSO нужна привязанным ящикам или ящикам в очереди создания.",
         "Use a confidential client with a single matching HTTPS mailcow redirect URL.": "Укажите конфиденциальный клиент с одним HTTPS-адресом возврата, который совпадает с адресом mailcow.",
         "Check the Generic-OIDC settings in mailcow, including the endpoints, client and TLS settings.": "Проверьте настройки Generic-OIDC в mailcow, включая адреса, клиента и проверку TLS.",
         "Restore mailcow login": "Вернуть вход через mailcow",

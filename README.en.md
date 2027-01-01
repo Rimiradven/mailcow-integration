@@ -19,6 +19,8 @@ Enter your SOGo HTTPS URL to add a webmail shortcut to the Nextcloud app menu. T
 
 Gmail, Nextcloud Mail and other IMAP or SMTP clients use a separate mailcow app password. Add the account to Nextcloud Mail manually with that password. Check incoming and outgoing authentication before switching an existing mailbox to SSO.
 
+A new SSO mailbox stays disabled until mailcow confirms its authentication setup. Nextcloud retries after a temporary failure. Queued SSO mailboxes count when checking whether the SSO connection can be removed.
+
 ## Compatibility and support
 
 The declared compatibility range is Nextcloud 35. The integration suite was exercised on Nextcloud 35.0.3.2 with PHP 8.5.13. The full OIDC suite uses Identity Provider 2.6.5 and a test mailcow API. Older Nextcloud versions and other versions of the OIDC provider are outside the tested range.
@@ -35,6 +37,6 @@ bash tests/isolated.sh nextcloud:35-apache
 
 Set `LAB_OIDC_APP_DIR` to an extracted copy of OIDC Identity Provider 2.6.5 to exercise SSO. Set `LAB_RELEASE_ARCHIVE` to test an application archive on a clean installation.
 
-Set `LAB_POSTGRES_IMAGE` to an installed PostgreSQL image to run the suite against that database. Set `LAB_UPGRADE_FROM_ARCHIVE` to the 0.3.0 package alongside the 0.3.1 `LAB_RELEASE_ARCHIVE` and the OIDC provider directory to test an upgrade with existing mailboxes and login state.
+Set `LAB_POSTGRES_IMAGE` to an installed PostgreSQL image to run the suite against that database. Set `LAB_UPGRADE_FROM_ARCHIVE` to the 0.3.0 package alongside the newer `LAB_RELEASE_ARCHIVE` and the OIDC provider directory to test an upgrade with existing mailboxes and login state.
 
 Licensed under AGPL-3.0-or-later. See [COPYING](mailcow_integration/COPYING).
