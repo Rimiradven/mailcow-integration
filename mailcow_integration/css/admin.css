@@ -8,7 +8,9 @@
 #mailcow-connection-form label,
 #mailcow-webmail-form label,
 #mailcow-clients-form label,
-#mailcow-sso-form label {
+#mailcow-sso-form label,
+#mailcow-enrollment-form > label,
+#mailcow-rules-form > label {
     display: block;
     font-weight: 600;
     margin: 16px 0 4px;
@@ -17,10 +19,31 @@
 #mailcow-connection-form input:not([type="checkbox"]),
 #mailcow-webmail-form input,
 #mailcow-clients-form input,
-#mailcow-sso-form input:not([type="checkbox"]) {
+#mailcow-sso-form input:not([type="checkbox"]),
+#mailcow-enrollment-search,
+#mailcow-rules td input {
+    margin-inline: 0;
+    min-width: 0;
     box-sizing: border-box;
     max-width: 100%;
     width: 100%;
+}
+
+#mailcow-enrollment-search {
+    max-width: min(100%, 560px);
+}
+
+.section[id^="mailcow-"] {
+    overflow-wrap: anywhere;
+}
+
+.section[id^="mailcow-"] input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    min-height: 0;
+    margin: 0;
+    margin-inline-end: 6px;
+    vertical-align: middle;
 }
 
 #mailcow-connection-form .mailcow-field-help,
@@ -51,7 +74,7 @@
 
 .section details.mailcow-guide summary {
     display: list-item;
-    list-style: disclosure-closed;
+    list-style: disclosure-closed inside;
     padding: 10px 14px;
     font-weight: 600;
     cursor: pointer;
@@ -59,7 +82,7 @@
 }
 
 .section details.mailcow-guide[open] summary {
-    list-style: disclosure-open;
+    list-style: disclosure-open inside;
 }
 
 .section details.mailcow-guide ol {
@@ -188,11 +211,13 @@
     white-space: nowrap;
 }
 
-#mailcow-personal .mailcow-actions .button {
+.section[id^="mailcow-"] :is(button, .button, select) {
+    margin-inline: 0;
     box-sizing: border-box;
     min-width: 0;
     max-width: 100%;
     height: auto;
+    line-height: 1.4;
     white-space: normal;
     overflow-wrap: anywhere;
 }
@@ -200,7 +225,9 @@
 #mailcow-report .mailcow-table-wrap,
 #mailcow-rules .mailcow-table-wrap,
 #mailcow-enrollment .mailcow-table-wrap {
+    container: mailbox / inline-size;
     overflow-x: auto;
+    margin-block-start: 8px;
 }
 
 #mailcow-report .mailcow-retry[hidden] {
@@ -211,8 +238,9 @@
     margin-block-start: 4px;
 }
 
-#mailcow-report .mailcow-history[open] {
-    min-width: 220px;
+#mailcow-report .mailcow-history summary {
+    cursor: pointer;
+    list-style-position: inside;
 }
 
 #mailcow-report .mailcow-history li {
@@ -223,19 +251,86 @@
 #mailcow-rules table,
 #mailcow-enrollment table {
     border-collapse: collapse;
+    table-layout: fixed;
+    width: 100%;
     margin-block-end: 12px;
     max-width: 100%;
 }
 
-#mailcow-report th,
-#mailcow-report td,
-#mailcow-rules th,
-#mailcow-rules td,
-#mailcow-enrollment th,
-#mailcow-enrollment td {
+#mailcow-report th[scope="col"]:first-child {
+    width: 21%;
+}
+
+#mailcow-report th[scope="col"]:nth-child(2) {
+    width: 12%;
+}
+
+#mailcow-rules th[scope="col"]:nth-child(3),
+#mailcow-enrollment th[scope="col"]:nth-child(3) {
+    width: 15%;
+}
+
+.mailcow-table-wrap table :is(th, td) {
+    box-sizing: border-box;
     border-block-end: 1px solid var(--color-border);
     padding: 8px 12px;
     text-align: start;
+    vertical-align: top;
+    height: auto;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+.mailcow-table-wrap th[scope="col"] {
+    font-weight: 600;
+    vertical-align: bottom;
+}
+
+/* The settings sidebar can change the available width without a viewport resize. */
+@container mailbox (max-width: 62rem) {
+    .mailcow-table-wrap .mailcow-responsive,
+    .mailcow-responsive tbody {
+        display: block;
+    }
+
+    /* Keep column associations available to assistive technology. */
+    .mailcow-responsive thead {
+        position: absolute;
+        display: block;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .mailcow-responsive tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 20px;
+        padding-block: 16px;
+        border-block-end: 1px solid var(--color-border);
+        white-space: normal;
+    }
+
+    .mailcow-table-wrap .mailcow-responsive tbody :is(th, td) {
+        display: block;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    .mailcow-responsive [data-mailcow-label]::before {
+        display: block;
+        content: attr(data-mailcow-label);
+        content: attr(data-mailcow-label) / "";
+        color: var(--color-text-maxcontrast);
+        font-weight: 600;
+        margin-block-end: 3px;
+    }
+}
+
+@container mailbox (max-width: 34rem) {
+    .mailcow-responsive tbody tr {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }

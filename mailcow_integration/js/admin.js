@@ -146,6 +146,14 @@ async function showMailcowHistory(details, route, fallback) {
     }
 }
 
+// Reuse the translated table headings, including the optional SSO column.
+function labelMailcowRow(row) {
+    const headers = row.closest('table').tHead.rows[0].cells
+    for (const cell of row.cells) {
+        cell.dataset.mailcowLabel = headers[cell.cellIndex].textContent.trim()
+    }
+}
+
 function bindMailcowEnrollment() {
     const form = document.getElementById('mailcow-enrollment-form')
     if (!form) {
@@ -209,6 +217,7 @@ function bindMailcowEnrollment() {
                 line.insertCell().textContent = row.address
                 line.insertCell().textContent = row.quota || '—'
                 line.insertCell().textContent = row.label
+                labelMailcowRow(line)
             }
         } catch {
             feedback(form.dataset.failed, true)
@@ -272,6 +281,7 @@ function bindMailcowRules() {
     const refresh = () => { add.disabled = body.rows.length >= limit }
     add.addEventListener('click', () => {
         body.append(form.querySelector('template').content.cloneNode(true))
+        labelMailcowRow(body.lastElementChild)
         body.lastElementChild.querySelector('[data-group]').focus()
         refresh()
     })
@@ -389,6 +399,12 @@ function bindMailcowReport() {
 }
 
 function bindMailcowSettings() {
+    for (const table of document.querySelectorAll('.mailcow-table-wrap table')) {
+        for (const row of table.tBodies[0].rows) {
+            labelMailcowRow(row)
+        }
+        table.classList.add('mailcow-responsive')
+    }
     bindMailcowConnectionForm()
     bindMailcowForm('mailcow-webmail', '/webmail')
     bindMailcowForm('mailcow-clients', '/clients')
