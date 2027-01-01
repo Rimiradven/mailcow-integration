@@ -19,7 +19,7 @@ $mailboxes = [
     'upgrade-disabled-lab@example.org' => ['username' => 'upgrade-disabled-lab@example.org', 'created' => 'fixture-upgrade-disabled', 'active_int' => 1, 'authsource' => 'mailcow', 'name' => 'Existing disabled mailbox'],
 ];
 $sequence = 0;
-$retryOnce = true;
+$failFirstCreation = ['retry-lab@example.org' => true, 'pending-sso-lab@example.org' => true];
 $failNextLookup = [];
 $oidcEndpoints = [];
 while (true) {
@@ -72,8 +72,8 @@ while (true) {
         }
     } elseif ($method === 'POST' && $path === '/api/v1/add/mailbox') {
         $address = ($input['local_part'] ?? '') . '@' . ($input['domain'] ?? '');
-        if ($address === 'retry-lab@example.org' && $retryOnce) {
-            $retryOnce = false;
+        if (isset($failFirstCreation[$address])) {
+            unset($failFirstCreation[$address]);
             $status = '503 Service Unavailable';
         } elseif (($input['quota'] ?? null) !== 5120 || ($input['password'] ?? '') !== ($input['password2'] ?? null)
             || strlen($input['password'] ?? '') < 32 || isset($mailboxes[$address]) || ($input['active'] ?? null) !== '0'

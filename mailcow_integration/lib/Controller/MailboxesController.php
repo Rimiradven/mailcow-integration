@@ -41,7 +41,7 @@ final class MailboxesController extends Controller {
         } catch (ConnectionError $e) {
             $message = match ($e->getMessage()) {
                 'sso_unavailable' => $this->l10n->t('Enable OIDC Identity Provider 2.6.5 and save the mailcow connection first.'),
-                'sso_in_use' => $this->l10n->t('Managed mailboxes still use this SSO connection.'),
+                'sso_in_use' => $this->l10n->t('Existing or pending mailboxes still need this SSO connection.'),
                 'oidc_client_invalid', 'url_invalid' => $this->l10n->t('Use a confidential client with a single matching HTTPS mailcow redirect URL.'),
                 default => $this->l10n->t('Check the Generic-OIDC settings in mailcow, including the endpoints, client and TLS settings.'),
             };

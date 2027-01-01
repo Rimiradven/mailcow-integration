@@ -4,6 +4,8 @@ import os
 import secrets
 import subprocess
 import sys
+import tarfile
+import xml.etree.ElementTree as ET
 from base64 import b64decode, urlsafe_b64encode
 from hashlib import sha256
 from html.parser import HTMLParser
@@ -268,6 +270,7 @@ def configure_sso(new_mailboxes):
         fields["newMailboxes"] = "on"
     code, body = post(sso_path, fields, token)
     assert code == 200, f"Could not configure SSO, HTTP {code}: {json.loads(body).get('message')}"
+    return endpoints.endpoints
 
 
 if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
@@ -303,14 +306,20 @@ if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
 
     app_dir = "/var/www/html/custom_apps/mailcow_integration"
     subprocess.run(["docker", "exec", container, "mv", app_dir, "/tmp/mailcow_integration-before-upgrade"], check=True)
-    with Path(os.environ["LAB_RELEASE_ARCHIVE"]).open("rb") as archive:
+    target_archive = Path(os.environ["LAB_RELEASE_ARCHIVE"])
+    with tarfile.open(target_archive) as tar:
+        version_file = tar.extractfile("mailcow_integration/appinfo/info.xml")
+        assert version_file is not None
+        target_version = ET.parse(version_file).findtext("version")
+    assert target_version and target_version != "0.3.0"
+    with target_archive.open("rb") as archive:
         subprocess.run(["docker", "exec", "-i", container, "tar", "-xzf", "-", "-C", "/var/www/html/custom_apps"], stdin=archive, check=True)
     subprocess.run(["docker", "exec", container, "chown", "-R", "33:33", app_dir], check=True)
     occ("upgrade", "--no-interaction")
     subprocess.run(["docker", "restart", "-t", "10", container], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["docker", "exec", container, "curl", "-fsS", "--retry", "8", "--retry-connrefused",
                     "--max-time", "3", origin + "/status.php"], check=True, stdout=subprocess.DEVNULL)
-    assert occ("config:app:get", "mailcow_integration", "installed_version").strip() == "0.3.1"
+    assert occ("config:app:get", "mailcow_integration", "installed_version").strip() == target_version
     assert occ("config:system:get", "dbtype").strip() == engine
 
     code, page = request(settings_path)
@@ -328,8 +337,30 @@ if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
     run_retry()
     get_report(old_disabled, "Disabled")
     assert fixture_request("/api/v1/get/mailbox/" + old_disabled)["name"] == "Existing disabled mailbox"
-    print(f"PASS upgrade 0.3.0 to 0.3.1 on {engine} preserves API key, SOGo, mailbox bindings and existing OIDC token")
+    print(f"PASS upgrade 0.3.0 to {target_version} on {engine} preserves API key, SOGo, mailbox bindings and existing OIDC token")
     print("PASS re-import after upgrade disables the existing mailbox of a disabled user")
+
+
+if oidc_client and not os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
+    provider = configure_sso(new_mailboxes=True)
+    assert post(save_path, {**valid, "apiKey": "", "autoProvision": "on"}, token)[0] == 200
+    add_user("pending-sso-lab")
+    pending_sso = "pending-sso-lab@example.org"
+    get_report(pending_sso, "Missing")
+    code, body = post(sso_path, {"clientId": ""}, token)
+    assert code == 400, f"Removing SSO while its first mailbox was pending returned HTTP {code}: {body}"
+    fixture_request("/fixture/oidc", {**provider, "userinfo_url": origin + "/changed-userinfo"})
+    run_retry()
+    get_report(pending_sso, "Disabled")
+    assert fixture_request("/api/v1/get/mailbox/" + pending_sso)["authsource"] == "mailcow"
+    fixture_request("/fixture/oidc", provider)
+    run_retry()
+    get_report(pending_sso, "Active")
+    assert fixture_request("/api/v1/get/mailbox/" + pending_sso)["authsource"] == "generic-oidc"
+    configure_sso(new_mailboxes=False)
+    assert post(save_path, {**valid, "apiKey": ""}, token)[0] == 200
+    print("PASS pending SSO enrollment keeps its provider until retry succeeds")
+    print("PASS new SSO mailbox stays disabled until provider settings match")
 
 
 code, _ = post(webmail_path, {"url": "javascript:alert(1)"}, token)
