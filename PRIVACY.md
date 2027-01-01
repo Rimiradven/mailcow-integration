@@ -8,6 +8,8 @@ When optional OIDC is enabled, mailcow requests the identity of the linked mailb
 
 Nextcloud stores the last observed usage and quota in bytes, the check time and the status of each binding. Search runs locally. Search terms appear in the page URL and may be retained in browser history or server access logs.
 
+For enabled personal controls, the server reads mailcow app password metadata for the mailbox and aliases for its domain. It filters these responses on the server. Other users’ addresses, private comments and password hashes are not passed to the browser. Device names and alias suffixes are sent to mailcow with a binding marker. A new random app password is sent to mailcow and returned once to its owner in a non-cacheable response. The integration does not save it in Nextcloud. Copying it puts it on the device clipboard.
+
 The app stores binding state to retry failed requests and prevent a reused Nextcloud account ID from claiming an earlier mailbox. Disabling or deleting a Nextcloud account disables the mailbox without deleting mail. The operator manages mail retention and removal in mailcow. Remove or revoke the integration's API key in mailcow when decommissioning it.
 
 The local operation log retains timestamps, the binding identifier, the desired state, outcome and retry information for 30 days. Nextcloud administrator notifications identify the affected mailbox when a disable operation repeatedly fails. The connection diagnostics download contains test results, without addresses, passwords, API keys or API response bodies.
@@ -15,6 +17,8 @@ The local operation log retains timestamps, the binding identifier, the desired 
 # Обработка данных
 
 Nextcloud сохраняет последние полученные значения занятого места и квоты в байтах, время проверки и состояние привязки. Поиск выполняется локально. Поисковый запрос входит в адрес страницы и может сохраниться в истории браузера и журналах веб-сервера.
+
+Если включены личные настройки, сервер запрашивает у mailcow сведения о паролях своего ящика и псевдонимах его домена. На сервере ответы фильтруются. Чужие адреса, служебные комментарии и хеши паролей не передаются в браузер. Названия устройств и окончания псевдонимов передаются в mailcow с меткой привязки. Новый случайный пароль отправляется в mailcow и один раз возвращается владельцу в ответе с запретом кеширования. Интеграция не сохраняет его в Nextcloud. При копировании пароль остаётся в буфере обмена устройства.
 
 Интеграция работает на сервере Nextcloud администратора. Она обращается к настроенному mailcow для проверки, создания и изменения доступности ящиков. В приложении нет аналитики, телеметрии или собственного внешнего сервера.
 

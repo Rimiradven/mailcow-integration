@@ -27,6 +27,14 @@ Use **Mailboxes for existing users** to preview addresses and select enabled loc
 
 **Enrollment rules** select a domain and quota for new enrollments using the first matching Nextcloud group. You can restrict enrollment to users with a matching rule. Otherwise, unmatched users use the default mail domain and 5 GiB quota. Group changes leave existing bindings and quotas in place.
 
+## Personal mailbox
+
+Under **Personal settings → Mail client settings**, users can refresh the current storage usage, limit and sign-in method. In **Administration → Mailboxes → Mail client settings**, administrators can independently enable app passwords and receiving aliases. Both permissions default to off. These controls use the integration API key on behalf of all verified active local mailbox owners. Only enable them where your policy permits this. Disabling the controls leaves existing passwords and aliases intact.
+
+- Enter a device name and create an IMAP and SMTP password. Copy it within 60 seconds. If lost, revoke it and create another. Reauthentication may be required. The clipboard is not cleared automatically.
+- Enter a suffix such as **shop-1** and check the preview. The app supplies a binding-specific prefix and the mailbox domain. Incoming mail goes only to your mailbox.
+- Each binding supports up to 10 passwords and 10 aliases created here. Manage unrelated records in mailcow. If an operation is not confirmed, refresh and check the list before retrying. Check API permissions and compatibility for app-passwd and alias. The domain alias response must fit within 128 KiB.
+
 ## Webmail and clients
 
 Enter your SOGo HTTPS URL to add a webmail shortcut to the Nextcloud app menu. To offer Nextcloud sign-in, install OIDC Identity Provider 2.6.5 and create a dedicated confidential client with a single exact HTTPS callback for mailcow. Copy the three URLs displayed under **Sign in with Nextcloud** into mailcow Generic-OIDC. Use the `openid` scope, enable TLS verification and disable automatic mailbox creation at first sign-in. Verify and save the client details in the Mailboxes settings before switching existing mailboxes. Nextcloud enforces the authentication methods configured there, including its second factor.
@@ -64,6 +72,8 @@ For the report tests, use PHP with mbstring and Node.js with Playwright and Chro
 ```bash
 php tests/report.php
 node tests/report-ui.cjs
+node tests/personal-ui.cjs
+php tests/personal.php
 node tests/enrollment-ui.cjs
 node tests/layout.cjs
 ```
@@ -76,6 +86,6 @@ bash tests/isolated.sh nextcloud:35-apache
 
 Set `LAB_OIDC_APP_DIR` to an extracted copy of OIDC Identity Provider 2.6.5 to exercise SSO. Set `LAB_RELEASE_ARCHIVE` to test an application archive on a clean installation.
 
-Set `LAB_POSTGRES_IMAGE` to an installed PostgreSQL image to run the suite against that database. Set `LAB_UPGRADE_FROM_ARCHIVE` to a 0.3.0 or 0.4.6 package alongside the newer `LAB_RELEASE_ARCHIVE` and the OIDC provider directory to test an upgrade with existing mailboxes and login state.
+Set `LAB_POSTGRES_IMAGE` to an installed PostgreSQL image to run the suite against that database. Set `LAB_UPGRADE_FROM_ARCHIVE` to a 0.3.0, 0.4.6 or 0.5.0 package alongside the newer `LAB_RELEASE_ARCHIVE` and the OIDC provider directory to test an upgrade with existing mailboxes and login state.
 
 Licensed under AGPL-3.0-or-later. See [COPYING](mailcow_integration/COPYING).
