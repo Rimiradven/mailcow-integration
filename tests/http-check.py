@@ -437,8 +437,6 @@ print("PASS unlinked mailbox and reused login cannot take over an address")
 
 add_user("retry-lab")
 get_report("retry-lab@example.org", "Missing", hint="API write access")
-add_user("write-denied-lab")
-get_report("write-denied-lab@example.org", "Missing", hint="Mailcow refused a change")
 for localpart in ("retry-lookup-lab", "retry-response-lab", "disabled-before-retry-lab"):
     add_user(localpart)
     get_report(localpart + "@example.org", "Pending")
@@ -450,7 +448,6 @@ add_user("retry-replaced-lab")
 
 run_retry()
 get_report("retry-lab@example.org", "Active")
-get_report("write-denied-lab@example.org", "Active", hint="")
 get_report("retry-lookup-lab@example.org", "Active")
 get_report("retry-response-lab@example.org", "Active")
 get_report("disabled-before-retry-lab@example.org", "Disabled")
@@ -463,6 +460,12 @@ replacement = fixture_request("/api/v1/get/mailbox/retry-replaced-lab@example.or
 assert replacement["name"] == "Manually created" and replacement["active_int"] == 1
 print("PASS durable background retry after a transient API failure")
 print("PASS delivery uncertainty recovers the same mailbox and preserves its display name and tags")
+
+add_user("write-denied-lab")
+get_report("write-denied-lab@example.org", "Missing", hint="Mailcow refused a change")
+run_retry()
+get_report("write-denied-lab@example.org", "Active", hint="")
+print("PASS rejected write retains its guidance on refresh and clears it after retry")
 
 for path, payload in ((webmail_path, {"url": url}), (report_path + sha256(mailbox.encode()).hexdigest(), {})):
     code, _ = post(path, payload, parser.page_token or parser.form_token, account="user")
