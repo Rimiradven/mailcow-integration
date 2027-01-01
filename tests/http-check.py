@@ -102,6 +102,8 @@ code, _ = request("/settings/admin/overview")
 assert code == 200, f"Built-in admin settings returned HTTP {code}"
 code, html = request(settings_path)
 assert code == 200 and 'id="mailcow-connection-form"' in html, f"Settings form missing, HTTP {code}"
+if not os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
+    assert 'id="mailcow-guide-api"' in html and "https://mail.example.org/admin" in html
 parser = FormToken()
 parser.feed(html)
 token = parser.page_token or parser.form_token
@@ -387,6 +389,11 @@ code, body = post(webmail_path, {"url": url}, token)
 assert code == 200 and json.loads(body)["url"] == url
 code, page = request(settings_path)
 assert code == 200 and 'id="mailcow-webmail-form"' in page and webmail_link(page) == url
+for section in ("start", "api", "oidc", "rules", "report"):
+    assert f'id="mailcow-guide-{section}"' in page
+assert "https://mailcow.test:8443/admin" in page and "alex@example.org" in page
+assert api_key not in page and (not oidc_secret or oidc_secret not in page)
+print("PASS admin setup guides use the saved server and domain without credentials")
 code, page = request("/settings/user", account="user")
 assert code == 200 and webmail_link(page) == url
 code, body = post(webmail_path, {"url": ""}, token)
@@ -697,6 +704,7 @@ assert post(clients_path, {"host": "mail.example.org", "smtp": "587"}, token)[0]
 login("wizard-lab", wizard_password, account="wizard")
 code, page = request("/settings/user/mailcow-client", account="wizard")
 assert code == 200 and all(value in page for value in ("wizard-lab@example.org", "mail.example.org", "993", "587", "STARTTLS"))
+assert 'id="mailcow-guide-password"' in page and "App Passwords" in page
 assert api_key not in page
 print("PASS a user sees their own client settings and no API credential")
 

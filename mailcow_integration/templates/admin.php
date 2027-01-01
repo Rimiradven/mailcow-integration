@@ -4,10 +4,23 @@ declare(strict_types=1);
 style('mailcow_integration', 'admin');
 script('mailcow_integration', 'admin');
 ?>
-<?php if ($_['allowed']): ?>
+<?php if ($_['allowed']):
+    $exampleUrl = $_['url'] ?: 'https://mail.example.org';
+    $exampleDomain = $_['domain'] ?: 'example.org';
+    $exampleHost = parse_url($exampleUrl, PHP_URL_HOST);
+?>
     <section class="section" id="mailcow-connection" aria-labelledby="mailcow-connection-title"
              data-request-hint="<?php p($l->t('Reload the administration page and retry. If the error persists, check the Nextcloud log.')); ?>">
         <h2 id="mailcow-connection-title"><?php p($l->t('Mailcow connection')); ?></h2>
+        <details class="mailcow-guide" id="mailcow-guide-start">
+            <summary><?php p($l->t('Where to find the connection settings')); ?></summary>
+            <ol>
+                <li><?php p($l->t('Open the mailcow admin panel. Copy the address up to the first path, including any custom port. For example, %s/admin becomes %s.', [$exampleUrl, $exampleUrl])); ?></li>
+                <li><?php p($l->t('In mailcow go to E-Mail → Configuration → Domains. Find the active domain for the new addresses. For alex@%s enter %s.', [$exampleDomain, $exampleDomain])); ?></li>
+                <li><?php p($l->t('Copy a dedicated API key using the instructions below. Test the connection, then save it and reload the page to see the rules and the mailbox preview.')); ?></li>
+                <li><?php p($l->t('Set up group rules and optional SSO before turning on automatic enrollment. Use the preview for people who already have a Nextcloud account.')); ?></li>
+            </ol>
+        </details>
         <form id="mailcow-connection-form" method="post"
               data-checking="<?php p($l->t('Checking the connection…')); ?>"
               data-failed="<?php p($l->t('Could not complete the connection check.')); ?>"
@@ -16,7 +29,7 @@ script('mailcow_integration', 'admin');
             <input id="mailcow-url" name="url" type="url" placeholder="https://mail.example.org"
                    value="<?php p($_['url']); ?>" maxlength="270" aria-describedby="mailcow-url-help" required>
             <p id="mailcow-url-help" class="mailcow-field-help">
-                <?php p($l->t('Enter the base HTTPS address of the mailcow web interface, such as https://mail.example.org. Use the hostname covered by its TLS certificate. If the interface uses a custom HTTPS port, add it after the hostname. The integration adds the API path itself.')); ?>
+                <?php p($l->t('Use the HTTPS address covered by the server certificate. Omit /admin, /SOGo/ and /api. Example: %s', [$exampleUrl])); ?>
             </p>
 
             <label for="mailcow-domain"><?php p($l->t('Mail domain')); ?></label>
@@ -24,7 +37,7 @@ script('mailcow_integration', 'admin');
                    value="<?php p($_['domain']); ?>" maxlength="253" autocapitalize="off" spellcheck="false"
                    aria-describedby="mailcow-domain-help" required>
             <p id="mailcow-domain-help" class="mailcow-field-help">
-                <?php p($l->t('Enter the part after @ in the addresses you want to create. For alex@example.org, enter example.org, even if the server is mail.example.org. This domain must be active in mailcow.')); ?>
+                <?php p($l->t('Copy the active domain from the mailcow Domains list. Enter only the part after @, for example %s.', [$exampleDomain])); ?>
             </p>
 
             <label for="mailcow-api-key"><?php p($l->t('Mailcow API key')); ?></label>
@@ -32,18 +45,28 @@ script('mailcow_integration', 'admin');
                    placeholder="<?php p($_['hasKey'] ? $l->t('API key saved') : ''); ?>"
                    aria-describedby="mailcow-api-help">
             <div id="mailcow-api-help" class="mailcow-field-help">
-                <p><?php p($l->t('In the mailcow admin interface, open the API settings and copy a key. A read-only key is enough to check the connection and view mailbox status. Use a read/write key to create or enable and disable mailboxes or change their sign-in method.')); ?></p>
-                <p><?php p($l->t('In the API allowlist, enter the source IP that mailcow sees for requests from Nextcloud. If the traffic passes through NAT or a proxy, this may be the address of that gateway.')); ?></p>
+                <p><?php p($l->t('A read-only key can check the connection and mailbox status. To create, disable or enable mailboxes and manage SSO, use a read/write key.')); ?></p>
+                <p><?php p($l->t('Use a dedicated mailcow API key. Keep passwords and the OIDC client secret out of this field.')); ?></p>
                 <p><?php p($l->t('After saving a key, leave this field empty to reuse it for the same server URL and private IP. Enter the key again if either address changes.')); ?></p>
             </div>
 
+            <details class="mailcow-guide" id="mailcow-guide-api">
+                <summary><?php p($l->t('How to create the key and allow the correct IP')); ?></summary>
+                <ol>
+                    <li><?php p($l->t('In the mailcow administrator panel open System → Configuration → Access → Administrators → API. Look for Add API key or the read/write key in older versions.')); ?></li>
+                    <li><?php p($l->t('Name the key Nextcloud, choose the required access and enable it. Allow the source IP seen by mailcow in its access log. With NAT or a proxy this can be the gateway address. Keep IP checks enabled.')); ?></li>
+                    <li><?php p($l->t('If requests arrive from 192.168.10.5 and mailcow listens on 192.168.10.20, allow 192.168.10.5 in mailcow and enter 192.168.10.20 under Private network here.')); ?></li>
+                    <li><?php p($l->t('Save the key in mailcow and use its copy button. Paste it above. If you see a 403 error, check the source IP and whether the key is active.')); ?></li>
+                </ol>
+                <a href="https://docs.mailcow.email/manual-guides/mailcow-UI/u_e-mailcow_ui-api/" target="_blank" rel="noopener noreferrer"><?php p($l->t('Mailcow API guide')); ?></a>
+            </details>
             <details<?php if ($_['privateIp'] !== ''): ?> open<?php endif; ?>>
                 <summary><?php p($l->t('Private network')); ?></summary>
                 <label for="mailcow-private-ip"><?php p($l->t('Private IP address')); ?></label>
                 <input id="mailcow-private-ip" name="privateIp" type="text" maxlength="45" autocomplete="off"
                        value="<?php p($_['privateIp']); ?>" placeholder="192.168.10.20" aria-describedby="mailcow-private-help">
                 <p id="mailcow-private-help" class="mailcow-field-help">
-                    <?php p($l->t('Leave this field empty when Nextcloud can reach mailcow through its public DNS address. If Nextcloud must use a private route, enter the internal IPv4 or IPv6 address reachable from the Nextcloud server. Requests go to that IP and still use the hostname from the HTTPS URL to verify TLS.')); ?>
+                    <?php p($l->t('Leave empty if DNS works from Nextcloud. Otherwise use the internal IP of the mailcow server or HTTPS proxy from its network settings. Keep the hostname in the URL for TLS verification.')); ?>
                 </p>
             </details>
 
@@ -53,7 +76,7 @@ script('mailcow_integration', 'admin');
                 <?php p($l->t('Manage mailboxes for new and re-enabled local users')); ?>
             </label>
             <p id="mailcow-auto-help" class="mailcow-field-help">
-                <?php p($l->t('When a local account is created or re-enabled, the integration uses its login in lowercase to build the mailbox address. New mailboxes have a 5 GiB quota. Clearing this option pauses enrollment of new mailboxes. Mailboxes already linked continue to follow their account status.')); ?>
+                <?php p($l->t('A new or re-enabled local user Alex gets alex@%s with 5 GiB by default. Group rules can change these defaults. Unchecking this option pauses new enrollments. Linked mailboxes still follow account status.', [$exampleDomain])); ?>
             </p>
 
             <div class="mailcow-actions">
@@ -87,7 +110,7 @@ script('mailcow_integration', 'admin');
             <input id="mailcow-webmail-url" type="url" name="url" maxlength="500" placeholder="https://mail.example.org/SOGo/"
                    value="<?php p($_['webmailUrl']); ?>" aria-describedby="mailcow-webmail-help">
             <p id="mailcow-webmail-help" class="mailcow-field-help">
-                <?php p($l->t('The link appears in the Nextcloud navigation. Clear this field to hide it.')); ?>
+                <?php p($l->t('Open SOGo from mailcow and copy the URL up to and including /SOGo/, for example %s/SOGo/. Omit the personal folder path. Save and reload to see the menu link. Clear the field to hide it.', [$exampleUrl])); ?>
             </p>
             <button type="submit" class="primary"><?php p($l->t('Save link')); ?></button>
             <p id="mailcow-webmail-result" role="status">
@@ -101,18 +124,30 @@ script('mailcow_integration', 'admin');
             <label for="mailcow-clients-host"><?php p($l->t('Hostname for IMAP and SMTP')); ?></label>
             <input id="mailcow-clients-host" name="host" type="text" maxlength="253" placeholder="mail.example.org"
                    value="<?php p($_['clients']['host']); ?>" aria-describedby="mailcow-clients-help">
-            <p id="mailcow-clients-help" class="mailcow-field-help"><?php p($l->t('An empty field uses the mailcow connection hostname. Users with an active managed mailbox see these settings in their personal settings.')); ?></p>
+            <p id="mailcow-clients-help" class="mailcow-field-help"><?php p($l->t('Use the incoming and outgoing server name from a working mail client, without https:// or a port. Leave blank to use %s. Users can find the result in Personal settings → Mail client settings.', [$exampleHost])); ?></p>
             <label for="mailcow-clients-smtp"><?php p($l->t('Outgoing mail (SMTP)')); ?></label>
-            <select id="mailcow-clients-smtp" name="smtp">
+            <select id="mailcow-clients-smtp" name="smtp" aria-describedby="mailcow-smtp-help">
                 <option value="465"<?php if ($_['clients']['smtp'] === 465): ?> selected<?php endif; ?>>465 · SSL/TLS</option>
                 <option value="587"<?php if ($_['clients']['smtp'] === 587): ?> selected<?php endif; ?>>587 · STARTTLS</option>
             </select>
+            <p class="mailcow-field-help" id="mailcow-smtp-help"><?php p($l->t('Check the SMTP port on your mail server. Use 465 with SSL/TLS or 587 with STARTTLS. IMAP uses 993 with SSL/TLS. This choice only changes the instructions shown to users.')); ?></p>
             <button type="submit" class="primary"><?php p($l->t('Save')); ?></button>
             <p id="mailcow-clients-result" role="status"><span data-message></span><span class="mailcow-hint" data-hint hidden></span></p>
         </form>
     </section>
     <section class="section" id="mailcow-sso" aria-labelledby="mailcow-sso-title">
         <h2 id="mailcow-sso-title"><?php p($l->t('Sign in with Nextcloud')); ?></h2>
+        <details class="mailcow-guide" id="mailcow-guide-oidc">
+            <summary><?php p($l->t('Set up SSO step by step')); ?></summary>
+            <ol>
+                <li><?php p($l->t('Save the connection. In Nextcloud Apps enable OIDC Identity Provider 2.6.5 and open Administration → OpenID Connect Provider.')); ?></li>
+                <li><?php p($l->t('Create a confidential client for mailcow with one redirect URI, for example %s/. For an existing setup use the registered client.', [$exampleUrl])); ?></li>
+                <li><?php p($l->t('In mailcow open System → Configuration → Access → Identity Provider and select Generic-OIDC. Copy Client ID and Client Secret from the Nextcloud client into the corresponding mailcow fields. Enter only the Client ID on this page.')); ?></li>
+                <li><?php p($l->t('Copy the three URLs below into Authorization Endpoint, Token Endpoint and User Info Endpoint in that order. Use the UserInfo URL from this integration so mailcow receives the linked mailbox address.')); ?></li>
+                <li><?php p($l->t('Use openid for Client Scopes. Turn off Ignore SSL Errors and Auto-create users on login. Save in mailcow, then save SSO here and test one linked mailbox before enabling SSO for new users.')); ?></li>
+            </ol>
+            <a href="https://docs.mailcow.email/manual-guides/mailcow-UI/u_e-mailcow_ui-generic-oidc/" target="_blank" rel="noopener noreferrer"><?php p($l->t('Mailcow Generic-OIDC guide')); ?></a>
+        </details>
         <?php if ($_['oidcEndpoints'] === []): ?>
             <p><?php p($l->t('Enable OIDC Identity Provider 2.6.5 and save the mailcow connection first.')); ?></p>
         <?php else: ?>
@@ -133,13 +168,16 @@ script('mailcow_integration', 'admin');
             </dl>
             <form id="mailcow-sso-form" method="post" data-failed="<?php p($l->t('Could not save SSO settings.')); ?>">
                 <label for="mailcow-oidc-id"><?php p($l->t('OIDC client ID')); ?></label>
-                <input id="mailcow-oidc-id" type="text" name="clientId" maxlength="128" value="<?php p($_['sso']['clientId'] ?? ''); ?>">
+                <input aria-describedby="mailcow-oidc-id-help" id="mailcow-oidc-id" type="text" name="clientId" maxlength="128" value="<?php p($_['sso']['clientId'] ?? ''); ?>">
+                <p class="mailcow-field-help" id="mailcow-oidc-id-help"><?php p($l->t('Copy Client ID from the mailcow client in the Nextcloud OpenID Connect Provider. Clearing this field requests removal of the SSO configuration.')); ?></p>
                 <label for="mailcow-oidc-redirect"><?php p($l->t('Mailcow redirect URL')); ?></label>
-                <input id="mailcow-oidc-redirect" type="url" name="redirect" maxlength="270" value="<?php p($_['sso']['redirect'] ?? ($_['url'] === '' ? '' : $_['url'] . '/')); ?>">
+                <input aria-describedby="mailcow-oidc-redirect-help" id="mailcow-oidc-redirect" type="url" name="redirect" maxlength="270" value="<?php p($_['sso']['redirect'] ?? ($_['url'] === '' ? '' : $_['url'] . '/')); ?>">
+                <p class="mailcow-field-help" id="mailcow-oidc-redirect-help"><?php p($l->t('The registered redirect URI, the mailcow Redirect URL and this field must match exactly, including the final slash. Example: %s/', [$exampleUrl])); ?></p>
                 <label for="mailcow-oidc-new">
-                    <input id="mailcow-oidc-new" type="checkbox" name="newMailboxes"<?php if ($_['sso']['newMailboxes'] ?? false): ?> checked<?php endif; ?>>
+                    <input aria-describedby="mailcow-oidc-new-help" id="mailcow-oidc-new" type="checkbox" name="newMailboxes"<?php if ($_['sso']['newMailboxes'] ?? false): ?> checked<?php endif; ?>>
                     <?php p($l->t('Enable SSO for newly managed mailboxes')); ?>
                 </label>
+                <p class="mailcow-field-help" id="mailcow-oidc-new-help"><?php p($l->t('This affects future enrollments. For existing mailboxes use Enable SSO in Mailbox status.')); ?></p>
                 <p class="mailcow-field-help"><?php p($l->t('Verify existing IMAP and SMTP clients with separate mailcow app passwords before switching an existing mailbox to SSO.')); ?></p>
                 <button type="submit" class="primary"><?php p($l->t('Save SSO settings')); ?></button>
                 <p id="mailcow-sso-result" role="status">
@@ -151,11 +189,19 @@ script('mailcow_integration', 'admin');
     <?php if ($_['hasKey']): ?>
     <section class="section" id="mailcow-rules" aria-labelledby="mailcow-rules-title">
         <h2 id="mailcow-rules-title"><?php p($l->t('Enrollment rules')); ?></h2>
+        <details class="mailcow-guide" id="mailcow-guide-rules">
+            <summary><?php p($l->t('Example of a group rule and quota')); ?></summary>
+            <ol>
+                <li><?php p($l->t('In Nextcloud open Accounts and find the group. Use its exact ID. If the display name differs, an administrator can check the IDs with occ group:list.')); ?></li>
+                <li><?php p($l->t('For an existing group support, leave the domain blank and enter 10240 MiB. Alex in this group will get alex@%s with 10 GiB. To use another domain, first activate it in mailcow.', [$exampleDomain])); ?></li>
+                <li><?php p($l->t('Use 5120 for 5 GiB. Check the per-mailbox limit and free domain quota in mailcow. Restricting enrollment without any matching rules blocks all new enrollments.')); ?></li>
+            </ol>
+        </details>
         <p><?php p($l->t('The first matching group sets the mail domain and quota for new enrollments. Leave the domain empty to use the main domain. Existing bindings keep their address and quota.')); ?></p>
         <form id="mailcow-rules-form" method="post" data-limit="<?php p($_['maxRules']); ?>"
               data-failed="<?php p($l->t('Could not complete the request.')); ?>">
             <label>
-                <input type="checkbox" name="restricted"<?php if ($_['rules']['restricted']): ?> checked<?php endif; ?>>
+                <input type="checkbox" aria-describedby="mailcow-guide-rules" name="restricted"<?php if ($_['rules']['restricted']): ?> checked<?php endif; ?>>
                 <?php p($l->t('Enroll only users in a matching group')); ?>
             </label>
             <div class="mailcow-table-wrap">
@@ -169,9 +215,9 @@ script('mailcow_integration', 'admin');
                     <tbody>
                     <?php foreach ($_['rules']['rules'] as $rule): ?>
                         <tr>
-                            <td><input data-group type="text" maxlength="255" required aria-label="<?php p($l->t('Nextcloud group ID')); ?>" value="<?php p($rule['group']); ?>"></td>
-                            <td><input data-domain type="text" maxlength="253" aria-label="<?php p($l->t('Mail domain')); ?>" value="<?php p($rule['domain']); ?>"></td>
-                            <td><input data-quota type="number" min="1" max="1048576" required aria-label="<?php p($l->t('Quota in MiB')); ?>" value="<?php p($rule['quota']); ?>"></td>
+                            <td><input data-group placeholder="support" type="text" maxlength="255" required aria-label="<?php p($l->t('Nextcloud group ID')); ?>" value="<?php p($rule['group']); ?>"></td>
+                            <td><input data-domain placeholder="<?php p($exampleDomain); ?>" type="text" maxlength="253" aria-label="<?php p($l->t('Mail domain')); ?>" value="<?php p($rule['domain']); ?>"></td>
+                            <td><input data-quota placeholder="5120" type="number" min="1" max="1048576" required aria-label="<?php p($l->t('Quota in MiB')); ?>" value="<?php p($rule['quota']); ?>"></td>
                             <td><button type="button" data-remove-rule><?php p($l->t('Remove rule')); ?></button></td>
                         </tr>
                     <?php endforeach; ?>
@@ -180,9 +226,9 @@ script('mailcow_integration', 'admin');
             </div>
             <template>
                 <tr>
-                    <td><input data-group type="text" maxlength="255" required aria-label="<?php p($l->t('Nextcloud group ID')); ?>"></td>
-                    <td><input data-domain type="text" maxlength="253" aria-label="<?php p($l->t('Mail domain')); ?>"></td>
-                    <td><input data-quota type="number" min="1" max="1048576" required aria-label="<?php p($l->t('Quota in MiB')); ?>" value="5120"></td>
+                    <td><input data-group placeholder="support" type="text" maxlength="255" required aria-label="<?php p($l->t('Nextcloud group ID')); ?>"></td>
+                    <td><input data-domain placeholder="<?php p($exampleDomain); ?>" type="text" maxlength="253" aria-label="<?php p($l->t('Mail domain')); ?>"></td>
+                    <td><input data-quota placeholder="5120" type="number" min="1" max="1048576" required aria-label="<?php p($l->t('Quota in MiB')); ?>" value="5120"></td>
                     <td><button type="button" data-remove-rule><?php p($l->t('Remove rule')); ?></button></td>
                 </tr>
             </template>
@@ -197,7 +243,8 @@ script('mailcow_integration', 'admin');
         <form id="mailcow-enrollment-form" data-empty="<?php p($l->t('No matching users.')); ?>"
               data-failed="<?php p($l->t('Could not complete the request.')); ?>">
             <label for="mailcow-enrollment-search"><?php p($l->t('Find a Nextcloud user')); ?></label>
-            <input id="mailcow-enrollment-search" name="search" type="search" maxlength="100">
+            <input id="mailcow-enrollment-search" name="search" type="search" maxlength="100" placeholder="Alex" aria-describedby="mailcow-search-help">
+            <p class="mailcow-field-help" id="mailcow-search-help"><?php p($l->t('Use a login from Nextcloud Accounts, such as Alex, or leave this blank to list users. Preview does not create mailboxes. Select free addresses and click Create selected mailboxes.')); ?></p>
             <button type="submit"><?php p($l->t('Preview mailboxes')); ?></button>
             <p id="mailcow-enrollment-result" role="status"><span data-message></span><span data-hint hidden></span></p>
             <div class="mailcow-table-wrap" data-enrollment-preview hidden>
@@ -223,6 +270,14 @@ script('mailcow_integration', 'admin');
     <?php endif; ?>
     <section class="section" id="mailcow-report" aria-labelledby="mailcow-report-title">
         <h2 id="mailcow-report-title"><?php p($l->t('Mailbox status')); ?></h2>
+        <details class="mailcow-guide" id="mailcow-guide-report">
+            <summary><?php p($l->t('How to read the report and retry a change')); ?></summary>
+            <ol>
+                <li><?php p($l->t('Check now reads the mailcow state for this page. Compare it with the requested state in the Nextcloud column.')); ?></li>
+                <li><?php p($l->t('If a disabled user still has an active mailbox, check the operation log, API write access and Cron. After fixing the cause, click Retry operation and check again.')); ?></li>
+                <li><?php p($l->t('The log shows up to ten operations from the past 30 days. A status check alone does not add an entry.')); ?></li>
+            </ol>
+        </details>
         <p><?php p($l->t('Administrators receive a Nextcloud notification if the connection or a mailbox disable operation fails for at least 15 minutes.')); ?></p>
         <?php if ($_['mailboxes'] === []): ?>
             <p><?php p($l->t('No managed mailboxes on this page.')); ?></p>

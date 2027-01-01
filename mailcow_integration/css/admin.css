@@ -32,11 +32,67 @@
     margin: 4px 0 12px;
 }
 
-#mailcow-connection-form details {
+#mailcow-connection-form details:not(.mailcow-guide) {
     border-bottom: 1px solid var(--color-border);
     border-top: 1px solid var(--color-border);
     margin: 16px 0;
     padding: 10px 0;
+}
+
+.section details.mailcow-guide {
+    box-sizing: border-box;
+    max-width: min(100%, 720px);
+    margin: 12px 0 16px;
+    background: var(--color-background-hover);
+    border-radius: var(--border-radius-large);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.section details.mailcow-guide summary {
+    display: list-item;
+    list-style: disclosure-closed;
+    padding: 10px 14px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: normal;
+}
+
+.section details.mailcow-guide[open] summary {
+    list-style: disclosure-open;
+}
+
+.section details.mailcow-guide ol {
+    margin: 0;
+    padding: 0 16px 12px;
+    padding-inline-start: 38px;
+}
+
+.section details.mailcow-guide li {
+    display: list-item;
+    list-style-type: decimal;
+    padding-inline-start: 4px;
+    margin-block-end: 6px;
+}
+
+.section details.mailcow-guide li::marker {
+    font-weight: 600;
+}
+
+.section details.mailcow-guide a {
+    display: inline-block;
+    margin: 0 14px 14px;
+    text-decoration: underline;
+}
+
+#mailcow-enrollment .mailcow-field-help {
+    margin-block: 4px 12px;
+    max-width: 560px;
+    color: var(--color-text-maxcontrast);
+}
+
+.section .mailcow-field-help {
+    overflow-wrap: anywhere;
 }
 
 #mailcow-connection-form summary {
