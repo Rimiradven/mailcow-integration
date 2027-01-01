@@ -9,7 +9,15 @@ Manage mailcow mailboxes in **Nextcloud → Administration → Mailboxes**. The 
 3. Allow the Nextcloud server's outgoing address in the mailcow API settings. A read-only key can check the connection. Creating mailboxes and changing access require a write-enabled key. Click **Check connection**, then **Save**.
 4. Enable automatic management if you want to create mailboxes for local Nextcloud accounts as they are created or enabled. Test it with a new account whose address is available.
 
-The app maps the lowercase account ID to the configured mailbox domain. New mailboxes have a 5 GiB quota. Set the domain capacity and allowed quota in mailcow before enabling management. The app uses a temporary name during creation so it can confirm the mailbox if the API reply is lost. After confirmation it sets the ordinary display name. Disabling or deleting a linked account disables access to the mailbox and preserves its messages. Where mailcow is temporarily unavailable, Nextcloud background jobs retry the operation. Already linked mailboxes remain managed when enrollment of new accounts is paused.
+The app maps the lowercase account ID to the configured mailbox domain. The default quota for a new mailbox is 5 GiB. The first matching group rule can override the domain and quota for new bindings. Set the domain capacity and allowed quota in mailcow before enabling management. The app uses a temporary name during creation so it can confirm the mailbox if the API reply is lost. After confirmation it sets the ordinary display name. Disabling or deleting a linked account disables access to the mailbox and preserves its messages. Where mailcow is temporarily unavailable, Nextcloud background jobs retry the operation. Already linked mailboxes remain managed when enrollment of new accounts is paused.
+
+## Mailbox status and quotas
+
+Search by user ID or address and filter the results. Pages contain up to 25 bindings. Totals always cover all bindings. The 80% filter excludes unlimited mailboxes and distinguishes unknown usage from zero.
+
+**Review all mailboxes** compares every binding with Nextcloud and mailcow across all pages, regardless of filters. It does not change access or messages. Keep the tab open or click **Stop review**. If the API is temporarily unavailable, the report flags the issue and retains the last confirmed figures and timestamp. Reapply the filter to update the results.
+
+After checking an active mailbox, choose **Change quota**, enter the limit in MiB (5120 for 5 GiB) and click **Apply quota**. The app verifies the current limit and usage before writing, rejects limits below current usage and reads the result back. The confirmed value is saved for mailbox restoration. Group rules remain unchanged.
 
 In **Mailbox status**, click **Check now** to refresh the state of the current page. Existing mailboxes with unverified ownership are reported as conflicts. The legacy import accepts only mailboxes verified by the previous integration.
 
@@ -51,6 +59,15 @@ Report bugs in this repository. Include the Nextcloud and mailcow versions and t
 
 ## Development
 
+For the report tests, use PHP with mbstring and Node.js with Playwright and Chromium. Set `PHP_BINARY` and `CHROMIUM_PATH` when needed.
+
+```bash
+php tests/report.php
+node tests/report-ui.cjs
+node tests/enrollment-ui.cjs
+node tests/layout.cjs
+```
+
 Run the integration suite in an isolated Docker network with an installed Nextcloud 35 Apache image.
 
 ```bash
@@ -59,6 +76,6 @@ bash tests/isolated.sh nextcloud:35-apache
 
 Set `LAB_OIDC_APP_DIR` to an extracted copy of OIDC Identity Provider 2.6.5 to exercise SSO. Set `LAB_RELEASE_ARCHIVE` to test an application archive on a clean installation.
 
-Set `LAB_POSTGRES_IMAGE` to an installed PostgreSQL image to run the suite against that database. Set `LAB_UPGRADE_FROM_ARCHIVE` to the 0.3.0 package alongside the newer `LAB_RELEASE_ARCHIVE` and the OIDC provider directory to test an upgrade with existing mailboxes and login state.
+Set `LAB_POSTGRES_IMAGE` to an installed PostgreSQL image to run the suite against that database. Set `LAB_UPGRADE_FROM_ARCHIVE` to a 0.3.0 or 0.4.6 package alongside the newer `LAB_RELEASE_ARCHIVE` and the OIDC provider directory to test an upgrade with existing mailboxes and login state.
 
 Licensed under AGPL-3.0-or-later. See [COPYING](mailcow_integration/COPYING).

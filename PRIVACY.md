@@ -6,11 +6,15 @@ Nextcloud stores the chosen mailcow address and domain, the API key in encrypted
 
 When optional OIDC is enabled, mailcow requests the identity of the linked mailbox from Nextcloud. The response is limited to the currently enabled user and an active mailbox bound to that user, and requires a valid access token for the configured mailcow client. Nextcloud passwords, security key registrations and second-factor secrets stay with Nextcloud. Mail content remains on the mail server and is not accessed by this integration.
 
+Nextcloud stores the last observed usage and quota in bytes, the check time and the status of each binding. Search runs locally. Search terms appear in the page URL and may be retained in browser history or server access logs.
+
 The app stores binding state to retry failed requests and prevent a reused Nextcloud account ID from claiming an earlier mailbox. Disabling or deleting a Nextcloud account disables the mailbox without deleting mail. The operator manages mail retention and removal in mailcow. Remove or revoke the integration's API key in mailcow when decommissioning it.
 
 The local operation log retains timestamps, the binding identifier, the desired state, outcome and retry information for 30 days. Nextcloud administrator notifications identify the affected mailbox when a disable operation repeatedly fails. The connection diagnostics download contains test results, without addresses, passwords, API keys or API response bodies.
 
 # Обработка данных
+
+Nextcloud сохраняет последние полученные значения занятого места и квоты в байтах, время проверки и состояние привязки. Поиск выполняется локально. Поисковый запрос входит в адрес страницы и может сохраниться в истории браузера и журналах веб-сервера.
 
 Интеграция работает на сервере Nextcloud администратора. Она обращается к настроенному mailcow для проверки, создания и изменения доступности ящиков. В приложении нет аналитики, телеметрии или собственного внешнего сервера.
 
