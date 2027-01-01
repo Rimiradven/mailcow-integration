@@ -10,12 +10,16 @@ lab=$(mktemp -d "/tmp/$name.XXXXXX")
 network="$name-network"
 nc="$name-nextcloud"
 fixture="$name-fixture"
+pg="$name-postgres"
 
 clean() {
     local rc=$?
     if (( rc != 0 )); then
         docker logs --tail 12 "$nc" 2>/dev/null || true
         docker logs --tail 12 "$fixture" 2>/dev/null || true
+        if [[ -n "${LAB_POSTGRES_IMAGE:-}" ]]; then
+            docker logs --tail 12 "$pg" 2>/dev/null || true
+        fi
         docker exec "$nc" php -r '
             foreach (@file("/var/www/html/data/nextcloud.log") ?: [] as $line) {
                 $entry = json_decode($line, true);
@@ -26,7 +30,7 @@ clean() {
             }
         ' 2>/dev/null || true
     fi
-    docker rm -fv "$nc" "$fixture" >/dev/null 2>&1 || true
+    docker rm -fv "$nc" "$fixture" "$pg" >/dev/null 2>&1 || true
     docker network rm "$network" >/dev/null 2>&1 || true
     rm -f -- "$lab"/{ca.key,ca.crt,ca.srl,server.key,server.csr,server.crt,tls-fixture.php}
     rmdir -- "$lab" 2>/dev/null || true
@@ -52,6 +56,25 @@ if [[ -n "${LAB_OIDC_APP_DIR:-}" ]]; then
     oidc_secret=$(openssl rand -hex 24)
 fi
 docker network create --internal "$network" >/dev/null
+database=(--database sqlite)
+if [[ -n "${LAB_POSTGRES_IMAGE:-}" ]]; then
+    docker image inspect "$LAB_POSTGRES_IMAGE" >/dev/null
+    pg_password=$(openssl rand -hex 24)
+    docker run -d --name "$pg" --network "$network" --memory=384m --pids-limit=64 \
+        -e POSTGRES_DB=nextcloud -e POSTGRES_USER=nextcloud -e "POSTGRES_PASSWORD=$pg_password" \
+        "$LAB_POSTGRES_IMAGE" >/dev/null
+    pg_ready=false
+    for attempt in {1..45}; do
+        if docker exec "$pg" pg_isready -h 127.0.0.1 -U nextcloud -d nextcloud >/dev/null 2>&1; then
+            pg_ready=true
+            break
+        fi
+        sleep 1
+    done
+    [[ "$pg_ready" == true ]]
+    database=(--database pgsql --database-host "$pg" --database-name nextcloud \
+        --database-user nextcloud --database-pass "$pg_password")
+fi
 docker run -d --name "$fixture" --network "$network" --network-alias mailcow.test --memory=128m --pids-limit=24 \
     --mount "type=bind,src=$lab,dst=/fixture,readonly" \
     -e "LAB_API_KEY=$api_key" -e "LAB_OIDC_CLIENT=$oidc_client" --entrypoint php "$image" /fixture/tls-fixture.php >/dev/null
@@ -69,7 +92,7 @@ done
 [[ "$ready" == true ]]
 
 occ() { docker exec -i -u www-data -w /var/www/html "$nc" php occ "$@"; }
-occ maintenance:install --database sqlite --admin-user mailcow-lab-admin --admin-pass "$admin_password"
+occ maintenance:install "${database[@]}" --admin-user mailcow-lab-admin --admin-pass "$admin_password"
 occ config:system:set trusted_domains 1 --value 127.0.0.1 >/dev/null
 occ config:system:set appstoreenabled --type boolean --value false >/dev/null
 occ config:system:set loglevel --type integer --value 0 >/dev/null
@@ -90,8 +113,9 @@ docker exec "$nc" sh -ec '
     apache2ctl -t
 '
 
-if [[ -n "${LAB_RELEASE_ARCHIVE:-}" ]]; then
-    docker exec -i "$nc" tar -xzf - -C /var/www/html/custom_apps/ < "$LAB_RELEASE_ARCHIVE"
+initial_archive=${LAB_UPGRADE_FROM_ARCHIVE:-${LAB_RELEASE_ARCHIVE:-}}
+if [[ -n "$initial_archive" ]]; then
+    docker exec -i "$nc" tar -xzf - -C /var/www/html/custom_apps/ < "$initial_archive"
 else
     docker cp "$root/mailcow_integration" "$nc:/var/www/html/custom_apps/"
 fi
@@ -135,12 +159,19 @@ docker exec "$nc" curl -fsS --retry 8 --retry-connrefused --max-time 3 https://l
 ip=$(docker inspect "$fixture" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
 python3 -u "$root/tests/http-check.py" "$nc" "$ip" "$api_key" "$admin_password" "$user_password" "$oidc_client" "$oidc_secret"
 
-if docker exec "$nc" grep -aFq -- "$api_key" /var/www/html/data/owncloud.db; then
-    echo 'The API key is present in cleartext in the database.' >&2
-    exit 1
+if [[ -n "${LAB_POSTGRES_IMAGE:-}" ]]; then
+    dump=$(docker exec "$pg" pg_dump --data-only -U nextcloud nextcloud)
+    [[ -n "$dump" && "$dump" != *"$api_key"* ]]
+    unset dump
+    echo 'PASS API key absent from the raw PostgreSQL database'
+else
+    docker exec "$nc" test -s /var/www/html/data/owncloud.db
+    if docker exec "$nc" grep -aFq -- "$api_key" /var/www/html/data/owncloud.db; then
+        echo 'The API key is present in cleartext in the database.' >&2
+        exit 1
+    fi
+    echo 'PASS API key absent from the raw SQLite database'
 fi
-docker exec "$nc" test -s /var/www/html/data/owncloud.db
-echo 'PASS API key absent from the raw SQLite database'
 fixture_log=$(docker logs "$fixture" 2>&1)
 if grep -E '^GET /must-not-follow$|^(POST|PUT|PATCH|DELETE) ' <<< "$fixture_log" |
     grep -Eqv '^POST (/api/v1/(add|edit)/mailbox|/fixture/(remove|oidc))$'; then

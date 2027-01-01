@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import json
+import os
 import secrets
 import subprocess
 import sys
 from base64 import b64decode, urlsafe_b64encode
 from hashlib import sha256
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 container, fixture_ip, api_key, admin_password, user_password, oidc_client, oidc_secret = sys.argv[1:]
@@ -16,6 +18,9 @@ save_path = "/apps/mailcow_integration/admin/connection"
 settings_path = "/settings/admin/mailcow-integration"
 webmail_path = "/apps/mailcow_integration/admin/webmail"
 report_path = "/apps/mailcow_integration/admin/report/"
+sso_path = "/apps/mailcow_integration/admin/sso"
+userinfo_path = "/apps/mailcow_integration/oidc/userinfo"
+mailcow_redirect = "https://mailcow.test:8443/"
 
 
 class FormToken(HTMLParser):
@@ -165,8 +170,9 @@ def occ(*args, password=None, stdin=None):
     return result.stdout
 
 
-def add_user(name):
-    occ("user:add", "--password-from-env", name, password="L4b!" + secrets.token_hex(24) + "\n")
+def add_user(name, password=None):
+    password = password or "L4b!" + secrets.token_hex(24)
+    occ("user:add", "--password-from-env", name, password=password + "\n")
 
 
 def get_report(mailbox, expected):
@@ -192,6 +198,138 @@ def webmail_link(html):
     page_data = FormToken()
     page_data.feed(html)
     return next((entry["href"] for entry in page_data.navigation if entry["id"] == "mailcow_webmail"), None)
+
+
+def run_retry():
+    retry_code = r'''
+    require "lib/base.php";
+    $job = \OCA\MailcowIntegration\BackgroundJob\RetryMailboxes::class;
+    if (!\OCP\Server::get(\OCP\BackgroundJob\IJobList::class)->has($job, null)) {
+        exit(11);
+    }
+    $db = \OCP\Server::get(\OCP\IDBConnection::class);
+    $db->executeStatement("UPDATE *PREFIX*mailcow_accounts SET due = 1 WHERE due > 0");
+    $jobList = \OCP\Server::get(\OCP\BackgroundJob\IJobList::class);
+    foreach ($jobList->getJobsIterator($job, 1, 0) as $instance) {
+        $instance->setLastRun(0);
+        $instance->start($jobList);
+    }
+    '''
+    result = subprocess.run(
+        ["docker", "exec", "-u", "www-data", "-w", "/var/www/html", container, "php", "-r", retry_code],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, f"Retry test returned {result.returncode}: {result.stderr[-1000:]}"
+
+
+def issue_token(client, redirect, account="user"):
+    provider = "/apps/oidc"
+    verifier = secrets.token_urlsafe(40)
+    challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state = secrets.token_hex(20)
+    params = urlencode({
+        "client_id": client, "redirect_uri": redirect, "scope": "openid",
+        "response_type": "code", "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256",
+    })
+    code, _, location = request(provider + "/authorize?" + params, account=account, with_location="full")
+    assert code in (302, 303), f"OIDC authorization returned HTTP {code}"
+    if urlsplit(location).path.endswith("/consent"):
+        query = parse_qs(urlsplit(location).query)
+        code, page = request(provider + "/consent?" + urlencode({"t": query["t"][0]}), account=account)
+        consent = FormToken()
+        consent.feed(page)
+        assert code == 200 and consent.page_token, f"OIDC consent returned HTTP {code}"
+        code, page = post(provider + "/consent/grant?" + urlencode({"t": query["t"][0]}), {"scopes": "openid"}, consent.page_token, account)
+        handoff = FormToken()
+        handoff.feed(page)
+        location = next((link for link in handoff.links if link.startswith(redirect + "?")), "")
+        assert code == 200 and location, f"OIDC consent grant returned HTTP {code}"
+    assert location.startswith(redirect + "?"), f"Unexpected OIDC redirect path {urlsplit(location).path}"
+    callback = parse_qs(urlsplit(location).query)
+    assert callback.get("state") == [state] and callback.get("code"), f"OIDC callback error {callback.get('error', '')}"
+    code, body = request(provider + "/token", "--data", urlencode({
+        "grant_type": "authorization_code", "code": callback["code"][0], "redirect_uri": redirect,
+        "client_id": client, "client_secret": oidc_secret, "code_verifier": verifier,
+    }), account="token")
+    assert code == 200, f"Token exchange returned HTTP {code}, {json.loads(body).get('error', '')}"
+    return json.loads(body)
+
+
+def configure_sso(new_mailboxes):
+    code, page = request(settings_path)
+    endpoints = FormToken()
+    endpoints.feed(page)
+    assert code == 200 and set(endpoints.endpoints) == {"authorize_url", "token_url", "userinfo_url"}
+    assert all(url.startswith(origin + "/") for url in endpoints.endpoints.values())
+    fixture_request("/fixture/oidc", endpoints.endpoints)
+    fields = {"clientId": oidc_client, "redirect": mailcow_redirect}
+    if new_mailboxes:
+        fields["newMailboxes"] = "on"
+    code, body = post(sso_path, fields, token)
+    assert code == 200, f"Could not configure SSO, HTTP {code}: {json.loads(body).get('message')}"
+
+
+if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
+    assert oidc_client and os.environ.get("LAB_RELEASE_ARCHIVE"), "An upgrade test requires OIDC and a target package"
+    assert occ("config:app:get", "mailcow_integration", "installed_version").strip() == "0.3.0"
+    engine = "pgsql" if os.environ.get("LAB_POSTGRES_IMAGE") else "sqlite"
+    assert occ("config:system:get", "dbtype").strip() == engine
+    upgraded_users = {
+        "upgrade-active-lab": "fixture-upgrade-active",
+        "upgrade-disabled-lab": "fixture-upgrade-disabled",
+    }
+    upgrade_manifest = []
+    for uid, created in upgraded_users.items():
+        add_user(uid, user_password)
+        owner = secrets.token_hex(32)
+        occ("user:setting", uid, "mailcow_provision", "owner", owner)
+        upgrade_manifest.append({"uid": uid, "address": uid + "@example.org",
+                                 "ownerHash": sha256(owner.encode()).hexdigest(), "created": created})
+    occ("user:disable", "upgrade-disabled-lab")
+    imported = occ("mailcow:import-legacy", "--apply", stdin=json.dumps(upgrade_manifest)).splitlines()
+    assert [json.loads(line)["status"] for line in imported] == ["imported", "imported"]
+    old_active, old_disabled = (row["address"] for row in upgrade_manifest)
+    old_mailbox = fixture_request("/api/v1/get/mailbox/" + old_active)
+    get_report(old_disabled, "Active")
+    webmail = "https://mailcow.test:8443/SOGo/"
+    assert post(webmail_path, {"url": webmail}, token)[0] == 200
+    configure_sso(new_mailboxes=False)
+    login("upgrade-active-lab", user_password, account="upgrade")
+    issued = issue_token(oidc_client, mailcow_redirect, account="upgrade")
+    auth_header = "Authorization: Bearer " + issued["access_token"]
+    previous_code, previous_info = request(userinfo_path, "-H", auth_header, account="bearer")
+    assert previous_code == 200 and json.loads(previous_info)["email"] == old_active
+
+    app_dir = "/var/www/html/custom_apps/mailcow_integration"
+    subprocess.run(["docker", "exec", container, "mv", app_dir, "/tmp/mailcow_integration-before-upgrade"], check=True)
+    with Path(os.environ["LAB_RELEASE_ARCHIVE"]).open("rb") as archive:
+        subprocess.run(["docker", "exec", "-i", container, "tar", "-xzf", "-", "-C", "/var/www/html/custom_apps"], stdin=archive, check=True)
+    subprocess.run(["docker", "exec", container, "chown", "-R", "33:33", app_dir], check=True)
+    occ("upgrade", "--no-interaction")
+    subprocess.run(["docker", "restart", "-t", "10", container], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["docker", "exec", container, "curl", "-fsS", "--retry", "8", "--retry-connrefused",
+                    "--max-time", "3", origin + "/status.php"], check=True, stdout=subprocess.DEVNULL)
+    assert occ("config:app:get", "mailcow_integration", "installed_version").strip() == "0.3.1"
+    assert occ("config:system:get", "dbtype").strip() == engine
+
+    code, page = request(settings_path)
+    upgraded_form = FormToken()
+    upgraded_form.feed(page)
+    assert code == 200 and webmail_link(page) == webmail and upgraded_form.page_token
+    token = upgraded_form.page_token
+    assert post(check_path, {**valid, "apiKey": ""}, token)[0] == 200
+    code, info = request(userinfo_path, "-H", auth_header, account="bearer")
+    assert code == 200 and json.loads(info) == json.loads(previous_info)
+    get_report(old_active, "Active")
+    assert fixture_request("/api/v1/get/mailbox/" + old_active) == old_mailbox
+    result = occ("mailcow:import-legacy", "--apply", stdin=json.dumps(upgrade_manifest[1:]))
+    assert json.loads(result)["status"] == "already_imported"
+    run_retry()
+    get_report(old_disabled, "Disabled")
+    assert fixture_request("/api/v1/get/mailbox/" + old_disabled)["name"] == "Existing disabled mailbox"
+    print(f"PASS upgrade 0.3.0 to 0.3.1 on {engine} preserves API key, SOGo, mailbox bindings and existing OIDC token")
+    print("PASS re-import after upgrade disables the existing mailbox of a disabled user")
 
 
 code, _ = post(webmail_path, {"url": "javascript:alert(1)"}, token)
@@ -262,28 +400,6 @@ get_report("disabled-before-retry-lab@example.org", "Disabled")
 add_user("retry-replaced-lab")
 
 
-def run_retry():
-    retry_code = r'''
-    require "lib/base.php";
-    $job = \OCA\MailcowIntegration\BackgroundJob\RetryMailboxes::class;
-    if (!\OCP\Server::get(\OCP\BackgroundJob\IJobList::class)->has($job, null)) {
-        exit(11);
-    }
-    $db = \OCP\Server::get(\OCP\IDBConnection::class);
-    $db->executeStatement("UPDATE *PREFIX*mailcow_accounts SET due = 1 WHERE due > 0");
-    $jobList = \OCP\Server::get(\OCP\BackgroundJob\IJobList::class);
-    foreach ($jobList->getJobsIterator($job, 1, 0) as $instance) {
-        $instance->setLastRun(0);
-        $instance->start($jobList);
-    }
-    '''
-    result = subprocess.run(
-        ["docker", "exec", "-u", "www-data", "-w", "/var/www/html", container, "php", "-r", retry_code],
-        capture_output=True, text=True,
-    )
-    assert result.returncode == 0, f"Retry test returned {result.returncode}: {result.stderr[-1000:]}"
-
-
 run_retry()
 get_report("retry-lab@example.org", "Active")
 get_report("retry-lookup-lab@example.org", "Active")
@@ -316,7 +432,9 @@ print("PASS a recreated local account cannot inherit an old mailbox after a miss
 legacy_owner = secrets.token_hex(32)
 occ("user:setting", "mailcow-lab-user", "mailcow_provision", "owner", legacy_owner)
 candidates = json.loads(occ("mailcow:legacy-candidates"))
-assert candidates == [{"uid": "mailcow-lab-user", "address": "mailcow-lab-user@example.org", "owner": legacy_owner}]
+assert [item for item in candidates if item["uid"] == "mailcow-lab-user"] == [
+    {"uid": "mailcow-lab-user", "address": "mailcow-lab-user@example.org", "owner": legacy_owner}
+]
 manifest = [{
     "uid": "mailcow-lab-user", "address": "mailcow-lab-user@example.org",
     "ownerHash": sha256(legacy_owner.encode()).hexdigest(), "created": "fixture-legacy",
@@ -361,56 +479,13 @@ for proof in disabled_proof:
     get_report(proof["address"], "Disabled")
 print("PASS disabled legacy mailboxes are queued on import and re-import")
 
-userinfo_path = "/apps/mailcow_integration/oidc/userinfo"
 code, body = request(userinfo_path, account="bearer")
 assert code == 401 and json.loads(body)["error"] == "invalid_token"
 
 
-def issue_token(client, redirect):
-    provider = "/apps/oidc"
-    verifier = secrets.token_urlsafe(40)
-    challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
-    state = secrets.token_hex(20)
-    params = urlencode({
-        "client_id": client, "redirect_uri": redirect, "scope": "openid",
-        "response_type": "code", "state": state,
-        "code_challenge": challenge, "code_challenge_method": "S256",
-    })
-    code, _, location = request(provider + "/authorize?" + params, account="user", with_location="full")
-    assert code in (302, 303), f"OIDC authorization returned HTTP {code}"
-    if urlsplit(location).path.endswith("/consent"):
-        query = parse_qs(urlsplit(location).query)
-        code, page = request(provider + "/consent?" + urlencode({"t": query["t"][0]}), account="user")
-        consent = FormToken()
-        consent.feed(page)
-        assert code == 200 and consent.page_token, f"OIDC consent returned HTTP {code}"
-        code, page = post(provider + "/consent/grant?" + urlencode({"t": query["t"][0]}), {"scopes": "openid"}, consent.page_token, "user")
-        handoff = FormToken()
-        handoff.feed(page)
-        location = next((link for link in handoff.links if link.startswith(redirect + "?")), "")
-        assert code == 200 and location, f"OIDC consent grant returned HTTP {code}"
-    assert location.startswith(redirect + "?"), f"Unexpected OIDC redirect path {urlsplit(location).path}"
-    callback = parse_qs(urlsplit(location).query)
-    assert callback.get("state") == [state] and callback.get("code"), f"OIDC callback error {callback.get('error', '')}"
-    code, body = request(provider + "/token", "--data", urlencode({
-        "grant_type": "authorization_code", "code": callback["code"][0], "redirect_uri": redirect,
-        "client_id": client, "client_secret": oidc_secret, "code_verifier": verifier,
-    }), account="token")
-    assert code == 200, f"Token exchange returned HTTP {code}, {json.loads(body).get('error', '')}"
-    return json.loads(body)
-
-
 if oidc_client:
-    sso_path = "/apps/mailcow_integration/admin/sso"
-    redirect = "https://mailcow.test:8443/"
-    code, page = request(settings_path)
-    endpoints = FormToken()
-    endpoints.feed(page)
-    assert code == 200 and set(endpoints.endpoints) == {"authorize_url", "token_url", "userinfo_url"}
-    assert all(url.startswith(origin + "/") for url in endpoints.endpoints.values())
-    fixture_request("/fixture/oidc", endpoints.endpoints)
-    code, body = post(sso_path, {"clientId": oidc_client, "redirect": redirect, "newMailboxes": "on"}, token)
-    assert code == 200, f"Could not configure SSO, HTTP {code}: {json.loads(body).get('message')}"
+    configure_sso(new_mailboxes=True)
+    redirect = mailcow_redirect
     code, body = post(sso_path, {"clientId": oidc_client, "redirect": "https://other.test/"}, token)
     assert code == 400
     code, _ = post(sso_path, {"clientId": secrets.token_hex(20), "redirect": redirect}, token)

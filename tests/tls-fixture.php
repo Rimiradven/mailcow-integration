@@ -15,6 +15,8 @@ $mailboxes = [
     'mailcow-lab-user@example.org' => ['username' => 'mailcow-lab-user@example.org', 'created' => 'fixture-legacy', 'active_int' => 1, 'authsource' => 'generic-oidc'],
     'legacy-disabled-lab@example.org' => ['username' => 'legacy-disabled-lab@example.org', 'created' => 'fixture-legacy-disabled', 'active_int' => 1, 'authsource' => 'mailcow'],
     'legacy-existing-disabled-lab@example.org' => ['username' => 'legacy-existing-disabled-lab@example.org', 'created' => 'fixture-legacy-existing-disabled', 'active_int' => 1, 'authsource' => 'mailcow'],
+    'upgrade-active-lab@example.org' => ['username' => 'upgrade-active-lab@example.org', 'created' => 'fixture-upgrade-active', 'active_int' => 1, 'authsource' => 'generic-oidc', 'name' => 'Existing mailbox'],
+    'upgrade-disabled-lab@example.org' => ['username' => 'upgrade-disabled-lab@example.org', 'created' => 'fixture-upgrade-disabled', 'active_int' => 1, 'authsource' => 'mailcow', 'name' => 'Existing disabled mailbox'],
 ];
 $sequence = 0;
 $retryOnce = true;
