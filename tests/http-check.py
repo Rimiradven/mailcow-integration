@@ -127,9 +127,18 @@ for label, path, payload, expected in [
     ("metadata address rejected", check_path, {**valid, "privateIp": "169.254.169.254"}, "address from a private network"),
 ]:
     code, body = post(path, payload, token)
-    message = json.loads(body)["message"]
+    response = json.loads(body)
+    message = response["message"]
     expected_code = 200 if expected in ("The API is reachable", "Connection saved.") else 400
     assert code == expected_code and expected in message, f"{label} failed, HTTP {code}: {message}"
+    if expected_code == 400:
+        assert response["hint"] and api_key not in body
+        if label == "invalid key rejected":
+            assert "source IP" in response["hint"] and payload["apiKey"] not in body
+        if label == "TLS hostname mismatch":
+            assert "full certificate chain" in response["hint"]
+    else:
+        assert not response.get("hint")
     print("PASS", label)
 
 code, body = request(settings_path)
@@ -177,10 +186,13 @@ def add_user(name, password=None):
     occ("user:add", "--password-from-env", name, password=password + "\n")
 
 
-def get_report(mailbox, expected):
+def get_report(mailbox, expected, hint=None):
     key = sha256(mailbox.encode()).hexdigest()
     status, body = post(report_path + key, {}, token)
     assert status == 200 and json.loads(body)["status"] == expected, f"Report for {mailbox}: HTTP {status}, {body[:200]}"
+    if hint is not None:
+        advice = json.loads(body)["hint"]
+        assert (hint in advice if hint else not advice), f"Unexpected hint for {mailbox}: {advice}"
 
 
 def fixture_request(path, payload=None):
@@ -348,7 +360,7 @@ if oidc_client and not os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
     pending_sso = "pending-sso-lab@example.org"
     get_report(pending_sso, "Missing")
     code, body = post(sso_path, {"clientId": ""}, token)
-    assert code == 400, f"Removing SSO while its first mailbox was pending returned HTTP {code}: {body}"
+    assert code == 400 and "let pending changes finish" in json.loads(body)["hint"]
     fixture_request("/fixture/oidc", {**provider, "userinfo_url": origin + "/changed-userinfo"})
     run_retry()
     get_report(pending_sso, "Disabled")
@@ -363,8 +375,8 @@ if oidc_client and not os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
     print("PASS new SSO mailbox stays disabled until provider settings match")
 
 
-code, _ = post(webmail_path, {"url": "javascript:alert(1)"}, token)
-assert code == 400
+code, body = post(webmail_path, {"url": "javascript:alert(1)"}, token)
+assert code == 400 and "https://mail.example.org/SOGo/" in json.loads(body)["hint"]
 url = "https://mailcow.test:8443/SOGo/"
 code, body = post(webmail_path, {"url": url}, token)
 assert code == 200 and json.loads(body)["url"] == url
@@ -383,13 +395,13 @@ for uid in ("legacy-disabled-lab", "legacy-existing-disabled-lab"):
     add_user(uid)
     occ("user:disable", uid)
 unmanaged = sha256(b"no-enrollment@example.org").hexdigest()
-code, _ = post(report_path + unmanaged, {}, token)
-assert code == 404, "Enrollment must default to off"
+code, body = post(report_path + unmanaged, {}, token)
+assert code == 404 and "Reload this page" in json.loads(body)["hint"], "Enrollment must default to off"
 code, _ = post(save_path, {**valid, "apiKey": "", "autoProvision": "on"}, token)
 assert code == 200, "Could not enable provisioning"
 add_user("mailbox-lab")
 mailbox = "mailbox-lab@example.org"
-get_report(mailbox, "Active")
+get_report(mailbox, "Active", hint="")
 code, page = request(settings_path)
 assert code == 200 and 'id="mailcow-report-check"' in page and mailbox in page
 code, page = request(settings_path + "?mailcowPage=1")
@@ -397,20 +409,23 @@ assert code == 200 and "Previous page" in page
 print("PASS immediate mailbox creation with the configured quota and report button")
 
 occ("user:disable", "mailbox-lab")
-get_report(mailbox, "Disabled")
+get_report(mailbox, "Disabled", hint="")
 occ("user:enable", "mailbox-lab")
 get_report(mailbox, "Active")
 print("PASS immediate disable and re-enable on account events")
 
 occ("user:disable", "mailbox-lab")
 fixture_request("/fixture/remove", {"address": mailbox})
-get_report(mailbox, "Missing")
+get_report(mailbox, "Missing", hint="")
 occ("user:enable", "mailbox-lab")
 get_report(mailbox, "Active")
 print("PASS mailbox recreation on re-enable when missing")
 
 add_user("reserved")
-get_report("reserved@example.org", "Mailbox belongs to another account or is unlinked")
+get_report("reserved@example.org", "Mailbox belongs to another account or is unlinked", hint="Verify who owns this address")
+code, page = request(settings_path)
+assert code == 200 and '<span class="mailcow-hint" data-hint>Verify who owns this address' in page
+print("PASS mailbox conflict diagnostics in the saved report and on refresh")
 occ("user:disable", "reserved")
 get_report("reserved@example.org", "Mailbox belongs to another account or is unlinked")
 assert fixture_request("/api/v1/get/mailbox/reserved@example.org")["active_int"] == 1
@@ -421,7 +436,9 @@ get_report(mailbox, "Disabled")
 print("PASS unlinked mailbox and reused login cannot take over an address")
 
 add_user("retry-lab")
-get_report("retry-lab@example.org", "Missing")
+get_report("retry-lab@example.org", "Missing", hint="API write access")
+add_user("write-denied-lab")
+get_report("write-denied-lab@example.org", "Missing", hint="Mailcow refused a change")
 for localpart in ("retry-lookup-lab", "retry-response-lab", "disabled-before-retry-lab"):
     add_user(localpart)
     get_report(localpart + "@example.org", "Pending")
@@ -433,6 +450,7 @@ add_user("retry-replaced-lab")
 
 run_retry()
 get_report("retry-lab@example.org", "Active")
+get_report("write-denied-lab@example.org", "Active", hint="")
 get_report("retry-lookup-lab@example.org", "Active")
 get_report("retry-response-lab@example.org", "Active")
 get_report("disabled-before-retry-lab@example.org", "Disabled")
@@ -518,7 +536,7 @@ if oidc_client:
     configure_sso(new_mailboxes=True)
     redirect = mailcow_redirect
     code, body = post(sso_path, {"clientId": oidc_client, "redirect": "https://other.test/"}, token)
-    assert code == 400
+    assert code == 400 and "trailing slash" in json.loads(body)["hint"]
     code, _ = post(sso_path, {"clientId": secrets.token_hex(20), "redirect": redirect}, token)
     assert code == 400
     add_user("new-sso-lab")

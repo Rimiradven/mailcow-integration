@@ -39,20 +39,30 @@ final class MailboxesController extends Controller {
             $this->sso->save($client, $redirect, $this->request->getParam('newMailboxes') === 'on');
             return new JSONResponse(['message' => $this->l10n->t('SSO settings saved.')]);
         } catch (ConnectionError $e) {
-            $message = match ($e->getMessage()) {
+            $reason = $e->getMessage();
+            $message = match ($reason) {
                 'sso_unavailable' => $this->l10n->t('Enable OIDC Identity Provider 2.6.5 and save the mailcow connection first.'),
                 'sso_in_use' => $this->l10n->t('Existing or pending mailboxes still need this SSO connection.'),
                 'oidc_client_invalid', 'url_invalid' => $this->l10n->t('Use a confidential client with a single matching HTTPS mailcow redirect URL.'),
                 default => $this->l10n->t('Check the Generic-OIDC settings in mailcow, including the endpoints, client and TLS settings.'),
             };
-            return new JSONResponse(['message' => $message], Http::STATUS_BAD_REQUEST);
+            $hint = match ($reason) {
+                'sso_unavailable' => $this->l10n->t('Open Mailcow connection, verify and save it, then reload this page after enabling the provider app.'),
+                'sso_in_use' => $this->l10n->t('Turn off SSO for newly managed mailboxes, let pending changes finish and restore mailcow login for linked mailboxes before removing SSO.'),
+                'oidc_client_invalid', 'url_invalid' => $this->l10n->t('In OIDC Identity Provider, register exactly the mailcow HTTPS redirect URL shown here, including its trailing slash if present.'),
+                default => $this->l10n->t('Copy the three endpoints shown here into mailcow, check the client credentials and openid scope, keep TLS verification enabled and turn off creation at first sign-in.'),
+            };
+            return new JSONResponse(['message' => $message, 'hint' => $hint], Http::STATUS_BAD_REQUEST);
         }
     }
 
     public function changeSso(string $id): JSONResponse {
         $enable = $this->request->getParam('enable');
         if (!is_bool($enable) || preg_match('/\A[a-f0-9]{64}\z/', $id) !== 1 || !$this->lifecycle->requestSso($id, $enable)) {
-            return new JSONResponse(['message' => $this->l10n->t('SSO requires an active linked mailbox and a verified SSO connection.')], Http::STATUS_CONFLICT);
+            return new JSONResponse([
+                'message' => $this->l10n->t('SSO requires an active linked mailbox and a verified SSO connection.'),
+                'hint' => $this->l10n->t('Refresh the report, confirm the mailbox and Nextcloud account are active, then verify the SSO settings above.'),
+            ], Http::STATUS_CONFLICT);
         }
         return new JSONResponse(['message' => $this->l10n->t('Authentication change requested. Refresh the page to see the result.')]);
     }
@@ -66,14 +76,20 @@ final class MailboxesController extends Controller {
             $this->webmail->save($url);
             return new JSONResponse(['message' => $this->l10n->t('Saved. Reload the page to update the navigation.'), 'url' => $this->webmail->getUrl()]);
         } catch (ConnectionError) {
-            return new JSONResponse(['message' => $this->l10n->t('Enter an HTTPS webmail URL without a query string or fragment.')], Http::STATUS_BAD_REQUEST);
+            return new JSONResponse([
+                'message' => $this->l10n->t('Enter an HTTPS webmail URL without a query string or fragment.'),
+                'hint' => $this->l10n->t('Use a link such as https://mail.example.org/SOGo/ or clear the field to remove the link.'),
+            ], Http::STATUS_BAD_REQUEST);
         }
     }
 
     public function checkMailbox(string $id): JSONResponse {
         $account = preg_match('/\A[a-f0-9]{64}\z/', $id) === 1 ? $this->accounts->get($id) : null;
         if ($account === null) {
-            return new JSONResponse(['message' => $this->l10n->t('Mailbox record not found.')], Http::STATUS_NOT_FOUND);
+            return new JSONResponse([
+                'message' => $this->l10n->t('Mailbox record not found.'),
+                'hint' => $this->l10n->t('Reload this page to get the current list of managed mailboxes.'),
+            ], Http::STATUS_NOT_FOUND);
         }
         $status = $this->lifecycle->observe($account);
         $checkedAt = time();
@@ -81,6 +97,13 @@ final class MailboxesController extends Controller {
         if ($observed) {
             $this->accounts->recordObservation($id, $account['revision'], $status, $checkedAt);
         }
-        return new JSONResponse(['status' => $this->labels->status($status), 'checkedAt' => $checkedAt, 'observed' => $observed]);
+        $diagnosis = $observed && $account['status'] === 'write_failed' && (int)$account['due'] > 0
+            ? 'write_failed' : $status;
+        return new JSONResponse([
+            'status' => $this->labels->status($status),
+            'hint' => $this->labels->hint($diagnosis, (int)$account['wanted']),
+            'checkedAt' => $checkedAt,
+            'observed' => $observed,
+        ]);
     }
 }

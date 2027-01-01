@@ -62,6 +62,12 @@
     padding-inline-start: 8px;
 }
 
+.mailcow-hint:not([hidden]) {
+    display: block;
+    color: var(--color-text-maxcontrast);
+    margin-block-start: 4px;
+}
+
 #mailcow-sso .mailcow-endpoints dd {
     margin: 0 0 8px;
     overflow-wrap: anywhere;

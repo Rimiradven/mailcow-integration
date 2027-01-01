@@ -11,6 +11,22 @@ async function postMailcowSettings(route, settings) {
     return { ok: response.ok, payload: await response.json() }
 }
 
+function showMailcowHint(element, message) {
+    const hint = element.querySelector('[data-hint]')
+    hint.textContent = typeof message === 'string' ? message : ''
+    hint.hidden = hint.textContent === ''
+}
+
+function showMailcowFeedback(result, message, hint = '', failed = false) {
+    result.querySelector('[data-message]').textContent = message
+    result.classList.toggle('mailcow-error', failed)
+    showMailcowHint(result, hint)
+}
+
+function mailcowRequestHint() {
+    return document.getElementById('mailcow-connection').dataset.requestHint
+}
+
 function showMailcowTime(element, checkedAt) {
     const time = new Date(checkedAt * 1000)
     element.dateTime = time.toISOString()
@@ -32,13 +48,11 @@ function bindMailcowConnectionForm() {
         const route = '/connection' + (save ? '' : '/check')
         const settings = Object.fromEntries(new FormData(form))
         controls.forEach(control => { control.disabled = true })
-        result.classList.remove('mailcow-error')
-        result.textContent = form.dataset.checking
+        showMailcowFeedback(result, form.dataset.checking)
         try {
             const { ok, payload } = await postMailcowSettings(route, settings)
             if (!ok || !Number.isInteger(payload.checkedAt)) {
-                result.textContent = payload.message || form.dataset.failed
-                result.classList.add('mailcow-error')
+                showMailcowFeedback(result, payload.message || form.dataset.failed, payload.hint || mailcowRequestHint(), true)
                 return
             }
             showMailcowTime(checkedAt, payload.checkedAt)
@@ -46,10 +60,9 @@ function bindMailcowConnectionForm() {
                 form.elements.apiKey.value = ''
                 form.elements.apiKey.placeholder = form.dataset.savedKey
             }
-            result.textContent = payload.message
+            showMailcowFeedback(result, payload.message)
         } catch {
-            result.textContent = form.dataset.failed
-            result.classList.add('mailcow-error')
+            showMailcowFeedback(result, form.dataset.failed, mailcowRequestHint(), true)
         } finally {
             controls.forEach(control => { control.disabled = false })
         }
@@ -68,14 +81,12 @@ function bindMailcowForm(id, route) {
         button.disabled = true
         try {
             const { ok, payload } = await postMailcowSettings(route, Object.fromEntries(new FormData(form)))
-            result.textContent = payload.message || form.dataset.failed
-            result.classList.toggle('mailcow-error', !ok)
+            showMailcowFeedback(result, payload.message || form.dataset.failed, ok ? '' : payload.hint || mailcowRequestHint(), !ok)
             if (ok && typeof payload.url === 'string') {
                 form.elements.url.value = payload.url
             }
         } catch {
-            result.textContent = form.dataset.failed
-            result.classList.add('mailcow-error')
+            showMailcowFeedback(result, form.dataset.failed, mailcowRequestHint(), true)
         } finally {
             button.disabled = false
         }
@@ -91,7 +102,7 @@ function bindMailcowReport() {
     const rows = document.querySelectorAll('#mailcow-report tr[data-id]')
     button.addEventListener('click', async () => {
         button.disabled = true
-        result.textContent = button.dataset.checking
+        showMailcowFeedback(result, button.dataset.checking)
         let failed = false
         for (const row of rows) {
             const status = row.querySelector('[data-status]')
@@ -99,10 +110,12 @@ function bindMailcowReport() {
                 const { ok, payload } = await postMailcowSettings('/report/' + encodeURIComponent(row.dataset.id), {})
                 if (!ok || !Number.isInteger(payload.checkedAt)) {
                     status.textContent = payload.message || button.dataset.error
+                    showMailcowHint(row, payload.hint || mailcowRequestHint())
                     failed = true
                     continue
                 }
                 status.textContent = payload.status
+                showMailcowHint(row, payload.hint)
                 if (payload.observed) {
                     showMailcowTime(row.querySelector('time'), payload.checkedAt)
                 } else {
@@ -110,11 +123,11 @@ function bindMailcowReport() {
                 }
             } catch {
                 status.textContent = button.dataset.error
+                showMailcowHint(row, mailcowRequestHint())
                 failed = true
             }
         }
-        result.classList.toggle('mailcow-error', failed)
-        result.textContent = failed ? button.dataset.failed : button.dataset.complete
+        showMailcowFeedback(result, failed ? button.dataset.failed : button.dataset.complete, '', failed)
         button.disabled = false
     })
     for (const row of rows) {
@@ -125,12 +138,10 @@ function bindMailcowReport() {
                 const { ok, payload } = await postMailcowSettings('/report/' + encodeURIComponent(row.dataset.id) + '/sso', {
                     enable: action.dataset.enable === 'true',
                 })
-                result.textContent = payload.message || button.dataset.error
-                result.classList.toggle('mailcow-error', !ok)
+                showMailcowFeedback(result, payload.message || button.dataset.error, ok ? '' : payload.hint || mailcowRequestHint(), !ok)
                 action.disabled = ok
             } catch {
-                result.textContent = button.dataset.error
-                result.classList.add('mailcow-error')
+                showMailcowFeedback(result, button.dataset.error, mailcowRequestHint(), true)
                 action.disabled = false
             }
         })

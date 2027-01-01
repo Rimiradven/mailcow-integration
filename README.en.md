@@ -21,6 +21,18 @@ Gmail, Nextcloud Mail and other IMAP or SMTP clients use a separate mailcow app 
 
 A new SSO mailbox stays disabled until mailcow confirms its authentication setup. Nextcloud retries after a temporary failure. Queued SSO mailboxes count when checking whether the SSO connection can be removed.
 
+## Troubleshooting
+
+In **Administration → Mailboxes**, follow the hint shown next to the error. After correcting the settings, use **Check connection** or **Check now** in the report. **Check now** reads mailbox state for the current page. [Nextcloud Cron](https://docs.nextcloud.com/server/stable/admin_manual/configuration_server/background_jobs_configuration.html) processes queued changes.
+
+| Error | What to check |
+| --- | --- |
+| Certificate or connection failure | Check DNS and HTTPS connectivity from the Nextcloud server. Use the certificate hostname and serve the full certificate chain. |
+| API or mailbox update rejected | Check the API key and allowed source IP. For changes, verify write access and check the domain's mailbox and quota limits. |
+| Mail domain missing or disabled | Add or enable the domain in mailcow. In Nextcloud, enter the part of the mailbox address after @. |
+| Mailbox ownership conflict | Verify the mailbox owner in mailcow. Follow the [legacy import guide](README.md#перенос-со-старого-моста) for a mailbox managed by the previous integration. |
+| SSO settings rejected | Compare the three OIDC endpoints, dedicated client credentials and exact HTTPS redirect URL, including its trailing slash if present. |
+
 ## Compatibility and support
 
 The declared compatibility range is Nextcloud 35. The integration suite was exercised on Nextcloud 35.0.3.2 with PHP 8.5.13. The full OIDC suite uses Identity Provider 2.6.5 and a test mailcow API. Older Nextcloud versions and other versions of the OIDC provider are outside the tested range.
