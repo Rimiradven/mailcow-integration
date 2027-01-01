@@ -36,7 +36,7 @@ final class Accounts {
         ]) === 1;
     }
 
-    public function signal(array $account, int $wanted): void {
+    public function signal(array $account, int $wanted, ?string $lease = null): void {
         $fields = [
             'wanted' => $wanted, 'revision' => bin2hex(random_bytes(16)), 'status' => 'pending', 'due' => time(),
         ];
@@ -45,6 +45,10 @@ final class Accounts {
         }
         $query = $this->update($account['id'], $fields);
         $query->andWhere($query->expr()->neq('wanted', $query->createNamedParameter(self::RETIRED, IQueryBuilder::PARAM_INT)));
+        if ($lease !== null) {
+            $query->andWhere($query->expr()->eq('lease_token', $query->createNamedParameter($lease)))
+                ->andWhere($query->expr()->eq('revision', $query->createNamedParameter($account['revision'])));
+        }
         $query->executeStatement();
     }
 
@@ -156,11 +160,14 @@ final class Accounts {
 
     public function queueImportedDisable(array $account): void {
         $query = $this->update($account['id'], [
-            'revision' => bin2hex(random_bytes(16)), 'status' => 'pending', 'due' => time(),
+            'wanted' => self::DISABLED, 'revision' => bin2hex(random_bytes(16)), 'status' => 'pending', 'due' => time(),
         ]);
         $query->andWhere($query->expr()->eq('revision', $query->createNamedParameter($account['revision'])))
-            ->andWhere($query->expr()->eq('wanted', $query->createNamedParameter(self::DISABLED, IQueryBuilder::PARAM_INT)))
-            ->andWhere($query->expr()->eq('due', $query->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+            ->andWhere($query->expr()->neq('wanted', $query->createNamedParameter(self::RETIRED, IQueryBuilder::PARAM_INT)))
+            ->andWhere($query->expr()->orX(
+                $query->expr()->eq('wanted', $query->createNamedParameter(self::ACTIVE, IQueryBuilder::PARAM_INT)),
+                $query->expr()->eq('due', $query->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
+            ));
         $query->executeStatement();
     }
 

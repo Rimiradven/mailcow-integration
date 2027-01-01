@@ -20,11 +20,16 @@ final class AccountListener implements IEventListener {
     public function handle(Event $event): void {
         if ($event instanceof UserCreatedEvent && $this->rules->hasRules()
             || $event instanceof UserAddedEvent && $this->rules->usesGroup($event->getGroup()->getGID())) {
-            $user = $event->getUser();
+            $uid = $event->getUser()->getUID();
             // Nextcloud may add groups after emitting the account creation event in the same request.
-            register_shutdown_function(function () use ($user): void {
+            static $scheduled = [];
+            if (isset($scheduled[$uid])) {
+                return;
+            }
+            $scheduled[$uid] = true;
+            register_shutdown_function(function () use ($uid): void {
                 try {
-                    $this->lifecycle->enrollUnmanaged($user);
+                    $this->lifecycle->enrollUnmanaged($uid);
                 } catch (\Throwable) {
                     $this->logger->error('Could not enroll mailbox after group assignment.', ['app' => 'mailcow_integration']);
                 }

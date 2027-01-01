@@ -2,6 +2,8 @@
     "translations": {
         "Mailboxes": "Почтовые ящики",
         "SSO": "SSO",
+        "Active, but SSO is not configured in mailcow": "Ящик активен, но вход через SSO в mailcow не настроен",
+        "Check Generic-OIDC in mailcow, then retry to restore Nextcloud sign-in.": "Проверьте Generic-OIDC в mailcow и повторите операцию, чтобы восстановить вход через Nextcloud.",
         "Mailcow connection": "Подключение mailcow",
         "Mailcow server URL": "URL сервера mailcow",
         "Enter the base HTTPS address of the mailcow web interface, such as https://mail.example.org. Use the hostname covered by its TLS certificate. If the interface uses a custom HTTPS port, add it after the hostname. The integration adds the API path itself.": "Укажите HTTPS-адрес веб-интерфейса mailcow, например https://mail.example.org. Имя сервера должно быть указано в его TLS-сертификате. Если веб-интерфейс использует нестандартный порт HTTPS, добавьте его после имени сервера. Путь к API приложение подставит автоматически.",

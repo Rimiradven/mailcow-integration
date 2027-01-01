@@ -19,7 +19,10 @@ $mailboxes = [
     'upgrade-disabled-lab@example.org' => ['username' => 'upgrade-disabled-lab@example.org', 'created' => 'fixture-upgrade-disabled', 'active_int' => 1, 'authsource' => 'mailcow', 'name' => 'Existing disabled mailbox'],
 ];
 $sequence = 0;
-$failFirstCreation = ['retry-lab@example.org' => true, 'pending-sso-lab@example.org' => true];
+$failFirstCreation = [
+    'retry-lab@example.org' => true, 'pending-sso-lab@example.org' => true,
+    'missed-disable@example.org' => true, 'manual-disable@example.org' => true,
+];
 $denyFirstCreation = ['write-denied-lab@example.org' => true];
 $failNextLookup = [];
 $denyDisable = [];

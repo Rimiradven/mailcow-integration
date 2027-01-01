@@ -163,21 +163,33 @@ function bindMailcowEnrollment() {
     let rows = []
     let page = 0
     let search = ''
+    let hasNext = false
+    let busy = false
 
-    async function preview() {
-        submit.disabled = true
-        previous.disabled = true
-        next.disabled = true
-        apply.disabled = true
-        body.replaceChildren()
+    function updateControls() {
+        submit.disabled = busy
+        form.elements.search.disabled = busy
+        previous.disabled = busy || page === 0
+        next.disabled = busy || !hasNext
+        apply.disabled = busy || !body.querySelector('input:checked:not(:disabled)')
+    }
+
+    async function preview(requestedPage, query) {
+        if (busy) return
+        busy = true
+        updateControls()
         feedback('')
         try {
-            const { ok, payload } = await postMailcowSettings('/enrollment/preview', { search, page })
+            const { ok, payload } = await postMailcowSettings('/enrollment/preview', { search: query, page: requestedPage })
             if (!ok) {
                 feedback(payload.message || form.dataset.failed, true)
                 return
             }
+            page = requestedPage
+            search = query
+            hasNext = payload.hasNext
             rows = payload.rows
+            body.replaceChildren()
             table.hidden = rows.length === 0
             actions.hidden = rows.length === 0 && page === 0
             if (rows.length === 0) {
@@ -198,47 +210,52 @@ function bindMailcowEnrollment() {
                 line.insertCell().textContent = row.quota || '—'
                 line.insertCell().textContent = row.label
             }
-            previous.disabled = page === 0
-            next.disabled = !payload.hasNext
         } catch {
             feedback(form.dataset.failed, true)
         } finally {
-            submit.disabled = false
+            form.elements.search.value = search
+            busy = false
+            updateControls()
         }
     }
 
     form.addEventListener('submit', event => {
         event.preventDefault()
-        page = 0
-        search = form.elements.search.value
-        preview()
+        preview(0, form.elements.search.value)
     })
     for (const control of [previous, next]) {
         control.addEventListener('click', () => {
-            page += Number(control.dataset.page)
-            preview()
+            preview(page + Number(control.dataset.page), search)
         })
     }
-    body.addEventListener('change', () => {
-        apply.disabled = !body.querySelector('input:checked:not(:disabled)')
-    })
+    body.addEventListener('change', updateControls)
     apply.addEventListener('click', async () => {
-        submit.disabled = true
-        previous.disabled = true
-        next.disabled = true
-        apply.disabled = true
-        for (const input of body.querySelectorAll('input:checked:not(:disabled)')) {
-            const row = rows[Number(input.dataset.index)]
-            input.disabled = true
-            const status = input.closest('tr').lastElementChild
-            try {
-                const { payload } = await postMailcowSettings('/enrollment', { uid: row.uid, address: row.address, quota: row.quota })
-                status.textContent = payload.message || form.dataset.failed
-            } catch {
-                status.textContent = form.dataset.failed
+        if (busy) return
+        busy = true
+        updateControls()
+        const inputs = body.querySelectorAll('input:not(:disabled)')
+        const selected = Array.from(inputs).filter(input => input.checked)
+        inputs.forEach(input => { input.disabled = true })
+        try {
+            for (const input of selected) {
+                const row = rows[Number(input.dataset.index)]
+                const status = input.closest('tr').lastElementChild
+                try {
+                    const { ok, payload } = await postMailcowSettings('/enrollment', { uid: row.uid, address: row.address, quota: row.quota })
+                    status.textContent = payload.message || form.dataset.failed
+                    if (ok) {
+                        row.ready = false
+                        input.checked = false
+                    }
+                } catch {
+                    status.textContent = form.dataset.failed
+                }
             }
+        } finally {
+            inputs.forEach(input => { input.disabled = !rows[Number(input.dataset.index)].ready })
+            busy = false
+            updateControls()
         }
-        submit.disabled = false
     })
 }
 

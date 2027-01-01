@@ -493,9 +493,24 @@ print("PASS non-admin cannot access the new administration operations")
 
 add_user("missed-delete")
 get_report("missed-delete@example.org", "Active")
+for uid in ("missed-disable", "manual-disable"):
+    add_user(uid)
+    get_report(uid + "@example.org", "Missing")
 occ("app:disable", "mailcow_integration")
 occ("user:delete", "missed-delete")
+for uid in ("missed-disable", "manual-disable"):
+    occ("user:disable", uid)
 occ("app:enable", "mailcow_integration")
+manual_path = report_path + sha256(b"manual-disable@example.org").hexdigest()
+assert post(manual_path + "/retry", {}, token)[0] == 200
+run_retry()
+for uid in ("missed-disable", "manual-disable"):
+    assert fixture_request("/api/v1/get/mailbox/" + uid + "@example.org") == []
+    route = report_path + sha256((uid + "@example.org").encode()).hexdigest()
+    assert json.loads(post(route + "/history", {}, token)[1])["entries"][0]["desired"] == "Disabled"
+    occ("user:enable", uid)
+    get_report(uid + "@example.org", "Active")
+print("PASS manual and scheduled retries respect a missed disable, then allow an explicit re-enable")
 add_user("missed-delete")
 get_report("missed-delete@example.org", "Disabled")
 print("PASS a recreated local account cannot inherit an old mailbox after a missed delete event")
@@ -550,6 +565,16 @@ for proof in disabled_proof:
     get_report(proof["address"], "Disabled")
 print("PASS disabled legacy mailboxes are queued on import and re-import")
 
+occ("user:enable", "legacy-existing-disabled-lab")
+occ("app:disable", "mailcow_integration")
+occ("user:disable", "legacy-existing-disabled-lab")
+occ("app:enable", "mailcow_integration")
+get_report(disabled_proof[1]["address"], "Active")
+assert json.loads(occ("mailcow:import-legacy", "--apply", stdin=json.dumps(disabled_proof[1:])))["status"] == "already_imported"
+run_retry()
+get_report(disabled_proof[1]["address"], "Disabled")
+print("PASS verified re-import corrects a stale active binding after a missed disable")
+
 code, body = request(userinfo_path, account="bearer")
 assert code == 401 and json.loads(body)["error"] == "invalid_token"
 
@@ -572,6 +597,17 @@ if oidc_client:
     code, _ = post(switch_path, {"enable": True}, token)
     assert code == 200 and fixture_request("/api/v1/get/mailbox/new-sso-lab@example.org")["authsource"] == "generic-oidc"
     print("PASS reversible authentication source for an existing linked mailbox")
+
+    fixture_request("/api/v1/edit/mailbox", {"items": ["new-sso-lab@example.org"], "attr": {"authsource": "mailcow"}})
+    base_path = switch_path.removesuffix("/sso")
+    code, body = post(base_path, {}, token)
+    drift = json.loads(body)
+    assert code == 200 and drift["canRetry"] and "SSO" in drift["status"] and "Generic-OIDC" in drift["hint"]
+    assert fixture_request("/api/v1/get/mailbox/new-sso-lab@example.org")["authsource"] == "mailcow"
+    assert post(base_path + "/retry", {}, token)[0] == 200
+    assert fixture_request("/api/v1/get/mailbox/new-sso-lab@example.org")["authsource"] == "generic-oidc"
+    assert not json.loads(post(base_path, {}, token)[1])["canRetry"]
+    print("PASS report detects SSO drift without writing and a manual retry restores Generic-OIDC")
 
     tokens = issue_token(oidc_client, redirect)
     bearer = "Authorization: Bearer " + tokens["access_token"]

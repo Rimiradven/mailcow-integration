@@ -5,6 +5,7 @@ namespace OCA\MailcowIntegration\Service;
 
 use OCP\IConfig;
 use OCP\IUser;
+use OCP\IUserManager;
 use Psr\Log\LoggerInterface;
 
 final class Lifecycle {
@@ -19,6 +20,7 @@ final class Lifecycle {
         private OperationLog $operations,
         private LoggerInterface $logger,
         private ProvisioningRules $rules,
+        private IUserManager $users,
     ) {}
 
     public function onAccount(IUser $user, int $wanted): void {
@@ -42,9 +44,13 @@ final class Lifecycle {
         $this->reconcile($account['id'], 'event');
     }
 
-    public function enrollUnmanaged(IUser $user): void {
+    public function enrollUnmanaged(string $uid): void {
         $config = $this->store->load();
-        if ($config !== null && $this->accounts->forUser($user->getUID(), $this->target($config)) === null) {
+        if (!($config['autoProvision'] ?? false) || $this->accounts->forUser($uid, $this->target($config)) !== null) {
+            return;
+        }
+        $user = $this->users->get($uid);
+        if ($user !== null && $user->getUID() === $uid) {
             $this->autoEnroll($user, $config);
         }
     }
@@ -71,7 +77,7 @@ final class Lifecycle {
         }
         $target = $this->target($config);
         $bound = $this->accounts->forUser($uid, $target);
-        $rule = $this->rules->forUser($user, $config['domain']);
+        $rule = $bound === null ? $this->rules->forUser($user, $config['domain']) : null;
         $address = $bound['address'] ?? ($rule === null ? null : MailboxAddress::forUid($uid, $rule['domain']));
         $quota = (int)($bound['quota_mib'] ?? $rule['quota'] ?? 0);
         if ($address === null) {
@@ -154,6 +160,10 @@ final class Lifecycle {
             if ($box['created'] !== $account['mailbox_created']) {
                 return $box['name'] === $this->provisioningName($account) ? 'pending' : 'conflict';
             }
+            if ($box['active'] && (int)$account['wanted'] === Accounts::ACTIVE
+                && (int)$account['sso'] === 1 && $box['authsource'] !== 'generic-oidc') {
+                return 'sso_mismatch';
+            }
             return $box['active'] ? 'active' : 'disabled';
         } catch (ConnectionError) {
             return 'api_error';
@@ -174,7 +184,8 @@ final class Lifecycle {
 
     public function clientMailbox(IUser $user, #[\SensitiveParameter] array $config): ?string {
         $account = $this->activeAccount($user, $config);
-        return $account !== null && $account['status'] === 'active' ? $account['address'] : null;
+        return $account !== null && in_array($account['status'], ['active', 'sso_mismatch'], true)
+            ? $account['address'] : null;
     }
 
     private function activeAccount(IUser $user, #[\SensitiveParameter] array $config): ?array {
@@ -190,7 +201,7 @@ final class Lifecycle {
         $account = $this->accounts->get($id);
         if ($account === null || (int)$account['wanted'] !== Accounts::ACTIVE || !$this->owns($account)
             || ($enable && $this->sso->load() === null) || (!$enable && (int)$account['sso'] !== 1)
-            || $this->observe($account) !== 'active') {
+            || !in_array($this->observe($account), ['active', 'sso_mismatch'], true)) {
             return false;
         }
         if (!$this->accounts->requestSso($id, $enable)) {
@@ -212,6 +223,20 @@ final class Lifecycle {
                 $config = $this->store->load();
                 if ($account === null || (int)$account['due'] === 0 || $config === null) {
                     return;
+                }
+                // An account event may have been missed while the app was disabled.
+                // Never let an old request for activation override a newer revision.
+                if ((int)$account['wanted'] === Accounts::ACTIVE) {
+                    $user = $this->users->get($account['uid']);
+                    if ($user === null || $user->getUID() !== $account['uid']
+                        || $user->getBackendClassName() !== 'Database' || !$this->owns($account)) {
+                        $this->accounts->signal($account, Accounts::RETIRED, $token);
+                        continue;
+                    }
+                    if (!$user->isEnabled()) {
+                        $this->accounts->signal($account, Accounts::DISABLED, $token);
+                        continue;
+                    }
                 }
                 $reason = '';
                 try {
@@ -252,12 +277,15 @@ final class Lifecycle {
         $address = $account['address'];
         $localPart = strstr($address, '@', true);
         $provisioningName = $this->provisioningName($account);
-        $active = (int)$account['wanted'] === Accounts::ACTIVE && $this->owns($account);
+        $active = (int)$account['wanted'] === Accounts::ACTIVE;
         $box = $this->client->mailbox($endpoint, $key, $address);
         $creating = $box === null;
         if ($creating) {
             if (!$active) {
                 return 'missing';
+            }
+            if (!$this->hasCurrentRevision($account, $token)) {
+                return 'pending';
             }
             $mailboxDomain = substr($address, strlen($localPart) + 1);
             $this->client->createMailbox($endpoint, $key, $localPart, $mailboxDomain, $provisioningName, (int)$account['quota_mib']);

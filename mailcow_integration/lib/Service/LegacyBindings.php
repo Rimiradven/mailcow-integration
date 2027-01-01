@@ -76,7 +76,7 @@ final class LegacyBindings {
                 if ($owner !== $newOwner) {
                     $this->config->setUserValue($uid, ConnectionStore::APP, Lifecycle::OWNER_KEY, $newOwner);
                 }
-                if ($needsDisable) {
+                if ($needsDisable || (!$enabled && (int)$row['wanted'] === Accounts::ACTIVE)) {
                     $this->accounts->queueImportedDisable($row);
                 }
             }

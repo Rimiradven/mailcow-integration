@@ -40,7 +40,7 @@ final class SsoSettings {
             throw new ConnectionError('oidc_client_invalid');
         }
         $endpoints = $this->oidc->endpoints();
-        if (!$this->matches($connection, $id, $redirect, $endpoints)) {
+        if (!$this->matchesMailcow($connection, $id, $redirect, $endpoints)) {
             throw new ConnectionError('oidc_provider_mismatch');
         }
         $this->config->setValueString(ConnectionStore::APP, 'sso', json_encode([
@@ -49,9 +49,13 @@ final class SsoSettings {
     }
 
     public function matches(#[\SensitiveParameter] array $connection, string $id, string $redirect, array $endpoints): bool {
+        return $this->oidc->dedicatedClient($id, $redirect) !== null
+            && $this->matchesMailcow($connection, $id, $redirect, $endpoints);
+    }
+
+    private function matchesMailcow(#[\SensitiveParameter] array $connection, string $id, string $redirect, array $endpoints): bool {
         $expected = $endpoints + ['client_id' => $id, 'redirect_url' => $redirect];
         $endpoint = new Endpoint($connection['url'], $connection['domain'], $connection['privateIp'] ?? '');
-        return $this->oidc->dedicatedClient($id, $redirect) !== null
-            && $this->client->matchesIdentityProvider($endpoint, $connection['apiKey'], $expected);
+        return $this->client->matchesIdentityProvider($endpoint, $connection['apiKey'], $expected);
     }
 }
