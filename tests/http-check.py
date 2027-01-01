@@ -332,6 +332,22 @@ if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
     print("PASS re-import after upgrade disables the existing mailbox of a disabled user")
 
 
+if oidc_client and not os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
+    configure_sso(new_mailboxes=True)
+    assert post(save_path, {**valid, "apiKey": "", "autoProvision": "on"}, token)[0] == 200
+    add_user("pending-sso-lab")
+    pending_sso = "pending-sso-lab@example.org"
+    get_report(pending_sso, "Missing")
+    code, body = post(sso_path, {"clientId": ""}, token)
+    assert code == 400, f"Removing SSO while its first mailbox was pending returned HTTP {code}: {body}"
+    run_retry()
+    get_report(pending_sso, "Active")
+    assert fixture_request("/api/v1/get/mailbox/" + pending_sso)["authsource"] == "generic-oidc"
+    configure_sso(new_mailboxes=False)
+    assert post(save_path, {**valid, "apiKey": ""}, token)[0] == 200
+    print("PASS pending SSO enrollment keeps its provider until retry succeeds")
+
+
 code, _ = post(webmail_path, {"url": "javascript:alert(1)"}, token)
 assert code == 400
 url = "https://mailcow.test:8443/SOGo/"

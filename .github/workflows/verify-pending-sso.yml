@@ -1,0 +1,31 @@
+name: Verify pending SSO enrollment
+on:
+  push:
+    branches: [verify-pending-sso]
+permissions:
+  contents: read
+jobs:
+  pending-sso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Fetch verified test dependencies
+        run: |
+          nextcloud="nextcloud:35.0.3-apache@sha256:a46ea519c0e1f9ea7d45b9584b012055c0ff8ca5756cd18cebb3d417ee660db7"
+          postgres="postgres:17-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006"
+          docker pull "$nextcloud"
+          docker pull "$postgres"
+          printf '%s\n' "LAB_NEXTCLOUD_IMAGE=$nextcloud" "LAB_POSTGRES_IMAGE=$postgres" >> "$GITHUB_ENV"
+          curl -fsSL --max-time 60 https://github.com/H2CK/oidc/releases/download/2.6.5/oidc-2.6.5.tar.gz -o "$RUNNER_TEMP/oidc.tar.gz"
+          printf '%s  %s\n' e5a4e1804d6d824623677e222a93a5820e2ed38644ab93f0f3778217480ed2b4 "$RUNNER_TEMP/oidc.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oidc.tar.gz" -C "$RUNNER_TEMP"
+      - name: Verify the SSO retry and run integration tests
+        run: |
+          python3 tools/release.py --output dist
+          (cd dist && sha256sum -c mailcow_integration-0.3.1-draft.tar.gz.sha256)
+          payload_sha=$(gzip -dc dist/mailcow_integration-0.3.1-draft.tar.gz | sha256sum | cut -d ' ' -f 1)
+          test "$payload_sha" = '66d51e35b1d038f3b74dba85971a7e83b3a7a708b71388f27861c072248b6ee0'
+          LAB_OIDC_APP_DIR="$RUNNER_TEMP/oidc" LAB_RELEASE_ARCHIVE="$PWD/dist/mailcow_integration-0.3.1-draft.tar.gz" bash tests/isolated.sh "$LAB_NEXTCLOUD_IMAGE"
