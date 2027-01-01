@@ -101,6 +101,7 @@
 }
 
 #mailcow-connection .mailcow-actions,
+#mailcow-personal .mailcow-actions,
 #mailcow-report .mailcow-actions,
 #mailcow-enrollment .mailcow-actions:not([hidden]) {
     display: flex;
@@ -154,25 +155,42 @@
     margin-block-start: 4px;
 }
 
-#mailcow-sso .mailcow-endpoints {
+:is(#mailcow-sso, #mailcow-personal) .mailcow-endpoints {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     margin: 16px 0;
 }
 
-#mailcow-sso .mailcow-endpoints dt,
-#mailcow-sso .mailcow-endpoints dd {
+:is(#mailcow-sso, #mailcow-personal) .mailcow-endpoints :is(dt, dd) {
     display: block;
+    float: none;
+    width: auto;
     margin: 0;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
-#mailcow-sso .mailcow-endpoints dt {
+:is(#mailcow-sso, #mailcow-personal) .mailcow-endpoints dt {
     font-weight: 600;
     margin-block-end: 4px;
 }
 
-#mailcow-sso .mailcow-endpoints code {
+:is(#mailcow-sso, #mailcow-personal) .mailcow-endpoints code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+#mailcow-personal .mailcow-endpoints dd span {
+    white-space: nowrap;
+}
+
+#mailcow-personal .mailcow-actions .button {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
     white-space: normal;
     overflow-wrap: anywhere;
 }

@@ -705,6 +705,9 @@ login("wizard-lab", wizard_password, account="wizard")
 code, page = request("/settings/user/mailcow-client", account="wizard")
 assert code == 200 and all(value in page for value in ("wizard-lab@example.org", "mail.example.org", "993", "587", "STARTTLS"))
 assert 'id="mailcow-guide-password"' in page and "App Passwords" in page
+details = page.split('<dl class="mailcow-endpoints">', 1)[1].split('</dl>', 1)[0]
+assert details.count("<div>") == details.count("<dt>") == details.count("<dd>") == 3
+assert "<span>· 993 · SSL/TLS</span>" in details and "<span>· 587 · STARTTLS</span>" in details
 assert api_key not in page
 print("PASS a user sees their own client settings and no API credential")
 
