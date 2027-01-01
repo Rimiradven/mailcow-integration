@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 return ['routes' => [
+    ['name' => 'personal#overview', 'url' => '/personal/overview', 'verb' => 'POST'],
+    ['name' => 'personal#manage', 'url' => '/personal/manage', 'verb' => 'POST'],
     ['name' => 'connection#check', 'url' => '/admin/connection/check', 'verb' => 'POST'],
     ['name' => 'connection#save', 'url' => '/admin/connection', 'verb' => 'POST'],
     ['name' => 'mailboxes#saveWebmail', 'url' => '/admin/webmail', 'verb' => 'POST'],

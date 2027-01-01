@@ -93,6 +93,38 @@ final class MailcowClient {
         ]);
     }
 
+    public function personalItems(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $address, bool $aliases): array {
+        $route = $aliases ? 'get/alias/all/' . rawurlencode(explode('@', $address, 2)[1])
+            : 'get/app-passwd/all/' . rawurlencode($address);
+        $items = $this->request($endpoint, $key, $route);
+        if (!array_is_list($items)) {
+            throw new ConnectionError('unexpected_reply');
+        }
+        // Never forward raw mailcow responses, which may contain hashes and private comments.
+        return $items;
+    }
+
+    public function addPassword(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $address,
+        string $name, #[\SensitiveParameter] string $secret): void {
+        $this->write($endpoint, $key, 'add/app-passwd', [
+            'username' => $address, 'app_name' => $name, 'app_passwd' => $secret, 'app_passwd2' => $secret,
+            'active' => '1', 'protocols' => ['imap_access', 'smtp_access'],
+        ]);
+    }
+
+    public function addAlias(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $address,
+        string $alias, string $marker): void {
+        $this->write($endpoint, $key, 'add/alias', [
+            'address' => $alias, 'goto' => $address, 'private_comment' => $marker, 'public_comment' => '',
+            'active' => '1', 'internal' => '0', 'sender_allowed' => '0', 'sogo_visible' => '0',
+            'goto_null' => '0', 'goto_spam' => '0', 'goto_ham' => '0',
+        ]);
+    }
+
+    public function removePersonalItem(Endpoint $endpoint, #[\SensitiveParameter] string $key, bool $alias, int $id): void {
+        $this->write($endpoint, $key, $alias ? 'delete/alias' : 'delete/app-passwd', [(string)$id]);
+    }
+
     private function write(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $route, #[\SensitiveParameter] array $body): void {
         $response = $this->request($endpoint, $key, $route, $body);
         $success = false;

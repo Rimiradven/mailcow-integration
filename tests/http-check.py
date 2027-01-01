@@ -293,7 +293,7 @@ def configure_sso(new_mailboxes):
 if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
     assert oidc_client and os.environ.get("LAB_RELEASE_ARCHIVE"), "An upgrade test requires OIDC and a target package"
     previous_version = occ("config:app:get", "mailcow_integration", "installed_version").strip()
-    assert previous_version in ("0.3.0", "0.4.6")
+    assert previous_version in ("0.3.0", "0.4.6", "0.5.0")
     engine = "pgsql" if os.environ.get("LAB_POSTGRES_IMAGE") else "sqlite"
     assert occ("config:system:get", "dbtype").strip() == engine
     upgraded_users = {
@@ -750,6 +750,72 @@ assert details.count("<div>") == details.count("<dt>") == details.count("<dd>") 
 assert "<span>· 993 · SSL/TLS</span>" in details and "<span>· 587 · STARTTLS</span>" in details
 assert api_key not in page
 print("PASS a user sees their own client settings and no API credential")
+
+personal = "/apps/mailcow_integration/personal/"
+wizard_form = FormToken()
+wizard_form.feed(page)
+wt = wizard_form.page_token or wizard_form.form_token
+assert wt and 'id="mailcow-dashboard"' in page and 'data-kind="passwords"' not in page
+
+
+def overview():
+    status, content = post(personal + "overview", {}, wt, account="wizard")
+    assert status == 200 and api_key not in content and "fixture-hash" not in content
+    return json.loads(content)
+
+
+def manage(kind, action, value, **extra):
+    return post(personal + "manage", dict(kind=kind, action=action, value=value, **extra), wt, account="wizard")
+
+
+initial = overview()
+assert initial["used"] == 1073741824 and initial["limit"] == 5368709120
+assert "aliases" not in initial and "passwords" not in initial
+assert manage("passwords", "create", "Gmail")[0] == 403
+assert manage("aliases", "create", "shop")[0] == 403
+assert post(personal + "manage", {}, account="wizard")[0] in (403, 412)
+preferences = {"host": "mail.example.org", "smtp": "587", "aliases": "on", "passwords": "on"}
+assert post(clients_path, preferences, wt, account="wizard")[0] == 403
+assert post(clients_path, preferences, token)[0] == 200
+code, page = request("/settings/user/mailcow-client", account="wizard")
+assert code == 200 and 'data-kind="passwords"' in page and 'data-kind="aliases"' in page
+assert overview()["passwords"] == overview()["aliases"] == []
+assert manage("passwords", "create", "<script>")[0] == 409
+for invalid in ("admin@example.org", "alias,other", "x/y", "a--b", "a" * 29, "x\nb"):
+    assert manage("aliases", "create", invalid)[0] == 409
+assert manage("passwords", "revoke", "7")[0] == 403
+assert manage("aliases", "revoke", "8")[0] == 403
+assert manage("passwords", "create", ["bad"])[0] == 409
+code, response = manage("passwords", "create", "Gmail", username="reserved@example.org")
+assert code == 200, f"app password creation failed ({code})"
+secret = json.loads(response)["secret"]
+assert len(secret) >= 32 and api_key not in response
+assert manage("passwords", "create", "gmail")[0] == 409
+code, response = manage("aliases", "create", "shop-1", goto="other@example.org")
+assert code == 200
+alias = json.loads(response)["alias"]
+snapshot = overview()
+assert alias == snapshot["prefix"] + "shop-1@example.org"
+assert secret not in json.dumps(snapshot)
+device, = snapshot["passwords"]
+extra, = snapshot["aliases"]
+assert device["name"] == "Gmail" and extra["name"] == alias and extra["active"]
+assert set(device) == {"name", "ref", "active"}
+assert manage("aliases", "revoke", device["ref"])[0] == 403
+assert manage("passwords", "revoke", extra["ref"])[0] == 403
+assert manage("aliases", "create", "shop-1")[0] == 409
+forged = {"kind": "passwords", "action": "revoke", "value": device["ref"], "username": "wizard-lab@example.org"}
+assert post(personal + "manage", forged, token)[0] in (403, 409)
+assert overview()["passwords"] == [device]
+fixture_request("/fixture/outage", {"wizard": True})
+assert manage("passwords", "revoke", device["ref"])[0] == 409
+assert overview()["passwords"] == [device]
+assert manage("passwords", "revoke", device["ref"])[0] == 200
+assert manage("passwords", "revoke", device["ref"])[0] == 403
+assert manage("aliases", "revoke", extra["ref"])[0] == 200
+assert overview()["passwords"] == overview()["aliases"] == []
+print("PASS opt-in, mailbox isolation, one-time credential display, aliases, CSRF and verified revocation")
+
 
 occ("app:enable", "notifications")
 alert_path = report_path + sha256(b"wizard-lab@example.org").hexdigest()

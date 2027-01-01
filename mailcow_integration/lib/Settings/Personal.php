@@ -35,6 +35,8 @@ final class Personal implements ISettings {
         $settings = $address === null ? [] : $this->clients->load();
         return new TemplateResponse(ConnectionStore::APP, 'personal', [
             'address' => $address,
+            'passwords' => $settings['passwords'] ?? false,
+            'aliases' => $settings['aliases'] ?? false,
             'host' => $address === null ? '' : ($settings['host'] ?: parse_url($config['url'], PHP_URL_HOST)),
             'smtp' => $settings['smtp'] ?? 465,
             'webmail' => $address === null ? '' : $this->webmail->getUrl(),

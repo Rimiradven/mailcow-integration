@@ -131,6 +131,12 @@ script('mailcow_integration', 'admin');
                 <option value="587"<?php if ($_['clients']['smtp'] === 587): ?> selected<?php endif; ?>>587 · STARTTLS</option>
             </select>
             <p class="mailcow-field-help" id="mailcow-smtp-help"><?php p($l->t('Check the SMTP port on your mail server. Use 465 with SSL/TLS or 587 with STARTTLS. IMAP uses 993 with SSL/TLS. This choice only changes the instructions shown to users.')); ?></p>
+            <fieldset class="mailcow-permissions">
+                <legend><?php p($l->t('Personal mailbox controls')); ?></legend>
+                <label><input type="checkbox" name="passwords"<?php if (!empty($_['clients']['passwords'])): ?> checked<?php endif; ?>> <?php p($l->t('Allow IMAP and SMTP app passwords')); ?></label>
+                <label><input type="checkbox" name="aliases"<?php if (!empty($_['clients']['aliases'])): ?> checked<?php endif; ?>> <?php p($l->t('Allow personal receiving aliases')); ?></label>
+                <p class="mailcow-field-help"><?php p($l->t('Both controls are off by default. Enable them only if your policy allows the integration to use its API key on behalf of active mailbox owners. Users can manage up to 10 passwords and 10 aliases created here. Turning a control off does not revoke existing items.')); ?></p>
+            </fieldset>
             <button type="submit" class="primary"><?php p($l->t('Save')); ?></button>
             <p id="mailcow-clients-result" role="status"><span data-message></span><span class="mailcow-hint" data-hint hidden></span></p>
         </form>

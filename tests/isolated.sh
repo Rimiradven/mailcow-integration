@@ -174,7 +174,7 @@ else
 fi
 fixture_log=$(docker logs "$fixture" 2>&1)
 if grep -E '^GET /must-not-follow$|^(POST|PUT|PATCH|DELETE) ' <<< "$fixture_log" |
-    grep -Eqv '^POST (/api/v1/(add|edit)/mailbox|/fixture/(remove|oidc|deny-disable|domain-unavailable|outage))$'; then
+    grep -Eqv '^POST (/api/v1/(add|edit)/mailbox|/api/v1/(add|delete)/(alias|app-passwd)|/fixture/(remove|oidc|deny-disable|domain-unavailable|outage))$'; then
     echo 'The fixture received an unexpected request.' >&2
     exit 1
 fi

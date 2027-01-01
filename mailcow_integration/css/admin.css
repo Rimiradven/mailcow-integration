@@ -18,7 +18,7 @@
 
 #mailcow-connection-form input:not([type="checkbox"]),
 #mailcow-webmail-form input,
-#mailcow-clients-form input,
+#mailcow-clients-form input:not([type="checkbox"]),
 #mailcow-sso-form input:not([type="checkbox"]),
 #mailcow-enrollment-search,
 #mailcow-rules td input {
@@ -409,4 +409,64 @@
 
 #mailcow-report [hidden] {
     display: none;
+}
+
+#mailcow-dashboard {
+    max-width: 720px;
+    margin-block-end: 22px;
+}
+#mailcow-dashboard [hidden] { display: none !important; }
+#mailcow-dashboard .mc-panel,
+#mailcow-clients .mailcow-permissions {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius-large, 10px);
+    padding: 14px;
+    margin: 14px 0;
+}
+#mailcow-clients .mailcow-permissions label {
+    font-weight: normal;
+    margin: 8px 0;
+}
+#mailcow-dashboard .mc-consumption { margin-block: 12px; }
+#mailcow-dashboard meter { display: block; width: 100%; height: 18px; }
+#mailcow-dashboard .mc-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-block: 8px;
+}
+#mailcow-dashboard :is(.mc-fields input, .mc-fields span) {
+    flex: 1 1 220px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+#mailcow-dashboard button {
+    max-width: 100%;
+    white-space: normal;
+    height: auto;
+    margin: 0;
+}
+#mailcow-dashboard [data-result] {
+    background-color: var(--color-background-hover);
+    border-inline-start: 4px solid var(--color-primary-element);
+    padding: 12px;
+}
+#mailcow-dashboard [data-secret] {
+    display: block;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    user-select: all;
+}
+#mailcow-dashboard :is([data-preview], [data-list]) {
+    margin-top: 10px;
+    color: var(--color-text-maxcontrast);
+}
+#mailcow-dashboard [data-feedback]:not(:empty) {
+    border-inline-start: 3px solid var(--color-primary-element);
+    padding-inline-start: 10px;
 }

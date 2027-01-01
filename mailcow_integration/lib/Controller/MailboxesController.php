@@ -96,7 +96,9 @@ final class MailboxesController extends Controller {
             if (!is_string($host) || strlen($host) > 253 || !is_string($smtp)) {
                 throw new ConnectionError('invalid_input');
             }
-            $this->clients->save($host, $smtp);
+            $this->clients->save($host, $smtp,
+                $this->request->getParam('passwords') === 'on',
+                $this->request->getParam('aliases') === 'on');
             return new JSONResponse(['message' => $this->l10n->t('Mail client settings saved.')]);
         } catch (ConnectionError) {
             return new JSONResponse([

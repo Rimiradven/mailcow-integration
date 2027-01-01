@@ -246,14 +246,18 @@ final class Lifecycle {
             }
             return ['used' => $box['used'], 'limit' => $box['limit']];
         } finally {
-            $this->accounts->release($id, $token);
-            // Pick up a disable event that arrived during the quota change.
-            $latest = $this->accounts->get($id);
-            if ($latest !== null && $account !== null && $account['revision'] !== $latest['revision']
-                && (int)$latest['due'] > 0 && (int)$latest['due'] <= time()
-                && (int)$latest['wanted'] !== Accounts::ACTIVE) {
-                $this->reconcile($id, 'event');
-            }
+            $this->finishMailboxEdit($id, $token, $account['revision'] ?? null);
+        }
+    }
+
+    public function finishMailboxEdit(string $id, string $token, ?string $revision): void {
+        $this->accounts->release($id, $token);
+        // A disable event may have arrived while this edit held the lease.
+        $latest = $this->accounts->get($id);
+        if ($latest !== null && $revision !== null && $revision !== $latest['revision']
+            && (int)$latest['due'] > 0 && (int)$latest['due'] <= time()
+            && (int)$latest['wanted'] !== Accounts::ACTIVE) {
+            $this->reconcile($id, 'event');
         }
     }
 
@@ -267,6 +271,15 @@ final class Lifecycle {
         $box = $this->client->mailbox($this->endpoint($config), $config['apiKey'], $address);
         return $box !== null && $box['created'] === $account['mailbox_created']
             && $box['active'] && $box['authsource'] === 'generic-oidc' ? $address : null;
+    }
+
+    public function personalAccount(IUser $user, #[\SensitiveParameter] array $config): array {
+        $account = $this->activeAccount($user, $config);
+        if ($account === null || $account['status'] !== 'active' || (int)$account['due'] !== 0
+            || $account['mailbox_created'] === '' || $account['owner'] === '') {
+            throw new ConnectionError('account_unavailable');
+        }
+        return $account;
     }
 
     public function clientMailbox(IUser $user, #[\SensitiveParameter] array $config): ?string {

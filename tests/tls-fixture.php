@@ -28,6 +28,9 @@ $failNextLookup = [];
 $denyDisable = [];
 $domainUnavailable = false;
 $oidcEndpoints = [];
+$personalPasswords = [7 => ['id' => 7, 'name' => 'external-device', 'mailbox' => 'wizard-lab@example.org', 'password' => 'fixture-hash']];
+$personalAliases = [8 => ['id' => '8', 'address' => 'external-alias@example.org', 'goto' => 'wizard-lab@example.org']];
+$personalId = 100;
 while (true) {
     $connection = @stream_socket_accept($socket, 10);
     if ($connection === false) {
@@ -81,6 +84,47 @@ while (true) {
             $status = '503 Service Unavailable';
         } else {
             $body = json_encode($mailboxes[$address] ?? [], JSON_THROW_ON_ERROR);
+        }
+    } elseif ($method === 'GET' && str_starts_with($path, '/api/v1/get/app-passwd/all/')) {
+        $address = rawurldecode(basename($path));
+        $body = json_encode(array_values(array_filter($personalPasswords, fn($p) => $p['mailbox'] === $address)));
+    } elseif ($method === 'GET' && $path === '/api/v1/get/alias/all/example.org') {
+        $body = json_encode(array_values($personalAliases));
+    } elseif ($method === 'POST' && $path === '/api/v1/add/app-passwd') {
+        if (($input['username'] ?? '') !== 'wizard-lab@example.org' || strlen($input['app_passwd'] ?? '') < 32
+            || $input['app_passwd'] !== $input['app_passwd2'] || $input['protocols'] !== ['imap_access', 'smtp_access']) {
+            $body = '[{"type":"danger"}]';
+        } else {
+            $id = ++$personalId;
+            $personalPasswords[$id] = [
+                'mailbox' => $input['username'], 'id' => (string)$id, 'name' => $input['app_name'],
+                'active' => $input['active'], 'password' => 'fixture-hash', 'imap_access' => 1, 'smtp_access' => 1,
+                'eas_access' => 0, 'pop3_access' => 0, 'dav_access' => 0, 'sieve_access' => 0,
+            ];
+            $body = '[{"type":"success"}]';
+        }
+    } elseif ($method === 'POST' && $path === '/api/v1/add/alias') {
+        if (($input['goto'] ?? '') !== 'wizard-lab@example.org' || $input['sender_allowed'] !== '0'
+            || !preg_match('/\Anc-[a-f0-9]{16}-[a-z0-9-]+@example\.org\z/', $input['address'])) {
+            $body = '[{"type":"danger"}]';
+        } else {
+            $id = ++$personalId;
+            $personalAliases[$id] = ['id' => (string)$id] + $input;
+            $personalAliases[9] = ['id' => 9, 'goto' => 'other@example.org', 'address' => str_replace('shop-', 'other-', $input['address'])] + $input;
+            $personalAliases[10] = ['id' => 10, 'group_id' => 45] + $input;
+            $body = '[{"type":"success"}]';
+        }
+    } elseif ($method === 'POST' && in_array($path, ['/api/v1/delete/app-passwd', '/api/v1/delete/alias'], true)) {
+        $id = (int)($input[0] ?? 0);
+        if (count($input) !== 1 || $id <= 100) {
+            $body = '[{"type":"danger"}]';
+        } else {
+            if ($path === '/api/v1/delete/alias') {
+                unset($personalAliases[$id]);
+            } else {
+                unset($personalPasswords[$id]);
+            }
+            $body = '[{"type":"success"}]';
         }
     } elseif ($method === 'POST' && $path === '/api/v1/add/mailbox') {
         $address = ($input['local_part'] ?? '') . '@' . ($input['domain'] ?? '');
@@ -144,7 +188,7 @@ while (true) {
     } elseif ($method === 'POST' && $path === '/fixture/remove' && ($input['address'] ?? '') === 'mailbox-lab@example.org') {
         unset($mailboxes['mailbox-lab@example.org']);
     } elseif ($method === 'POST' && $path === '/fixture/outage') {
-        $failNextLookup['mailbox-lab@example.org'] = true;
+        $failNextLookup[!empty($input['wizard']) ? 'wizard-lab@example.org' : 'mailbox-lab@example.org'] = true;
     } elseif ($method === 'POST' && $path === '/fixture/oidc') {
         $oidcEndpoints = array_intersect_key($input ?? [], array_flip(['authorize_url', 'token_url', 'userinfo_url']));
     } elseif ($method === 'POST' && $path === '/fixture/deny-disable') {

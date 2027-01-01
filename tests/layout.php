@@ -19,6 +19,12 @@ $l = new class($argv[1], $translations) {
 };
 
 $long = str_repeat('x', 62) . '.example.org';
+if ($argv[2] === 'personal') {
+    $_ = ['address' => str_repeat('a', 64) . '@' . $long, 'host' => $long, 'smtp' => 465,
+        'webmail' => '', 'accountUrl' => 'https://mail.example.org/', 'passwords' => true, 'aliases' => true];
+    require 'mailcow_integration/templates/personal.php';
+    exit;
+}
 $url = 'https://' . $long;
 $_ = [
     'allowed' => true, 'url' => $url, 'domain' => $long, 'privateIp' => '192.0.2.1', 'hasKey' => true,
