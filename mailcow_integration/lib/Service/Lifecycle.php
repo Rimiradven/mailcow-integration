@@ -84,7 +84,8 @@ final class Lifecycle {
         if ($account !== null) {
             return [
                 'state' => $account['uid'] === $uid && $account['target'] === $target
-                    && (int)$account['wanted'] !== Accounts::RETIRED && $this->owns($account) ? 'managed' : 'conflict',
+                    && (int)$account['wanted'] !== Accounts::RETIRED && $account['status'] !== 'conflict'
+                    && $this->owns($account) ? 'managed' : 'conflict',
                 'address' => $address,
                 'quota' => $quota,
             ];

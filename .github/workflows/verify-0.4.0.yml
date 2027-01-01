@@ -42,5 +42,5 @@ jobs:
           python3 tools/release.py --output dist
           (cd dist && sha256sum -c mailcow_integration-0.4.0-draft.tar.gz.sha256)
           payload_sha=$(gzip -dc dist/mailcow_integration-0.4.0-draft.tar.gz | sha256sum | cut -d ' ' -f 1)
-          test "$payload_sha" = 'f27e8804f5c66eea13616f9dff83afd1abc3582e9c165baf5cb53d53c84f8ab7'
+          test "$payload_sha" = 'd0ce4c62f3453e94ff81de70410dfed45cdb82163cd52edbcd6518a21341aa6c'
           LAB_OIDC_APP_DIR="$RUNNER_TEMP/oidc" LAB_RELEASE_ARCHIVE="$PWD/dist/mailcow_integration-0.4.0-draft.tar.gz" bash tests/isolated.sh "$LAB_NEXTCLOUD_IMAGE"

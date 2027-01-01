@@ -630,8 +630,8 @@ occ("user:disable", "policy-group-lab")
 get_report("policy-group-lab@team.example.org", "Disabled")
 occ("user:enable", "policy-group-lab")
 get_report("policy-group-lab@team.example.org", "Active")
+login("policy-group-lab", policy_password, account="policy")
 if oidc_client:
-    login("policy-group-lab", policy_password, account="policy")
     issued = issue_token(oidc_client, mailcow_redirect, account="policy")
     code, body = request(userinfo_path, "-H", "Authorization: Bearer " + issued["access_token"], account="bearer")
     assert code == 200 and json.loads(body)["email"] == "policy-group-lab@team.example.org"
@@ -651,6 +651,7 @@ assert post(enrollment_path, {**selection, "quota": 1}, token)[0] == 409
 assert post(enrollment_path, selection, token)[0] == 200
 assert post(enrollment_path, selection, token)[0] == 409
 get_report(row["address"], "Active")
+occ("user:enable", "reserved")
 code, body = post(enrollment_path + "/preview", {"search": "reserved", "page": 0}, token)
 assert code == 200 and "Address in use" in json.loads(body)["rows"][0]["label"]
 print("PASS wizard previews availability, rejects stale selection and duplicate enrollment, and creates a selected mailbox")
@@ -701,7 +702,7 @@ maintain("initial")
 assert alerts("admin") == []
 maintain("age")
 maintain("again")
-assert len(alerts("admin")) == 2 and alerts("user") == []
+assert len(alerts("admin")) == 2 and alerts("policy") == []
 fixture_request("/fixture/domain-unavailable", {"unavailable": False})
 fixture_request("/fixture/deny-disable", {"address": "wizard-lab@example.org", "deny": False})
 assert post(alert_path + "/retry", {}, token)[0] == 200
