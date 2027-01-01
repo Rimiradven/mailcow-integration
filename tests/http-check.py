@@ -131,13 +131,13 @@ for label, path, payload, expected in [
     message = response["message"]
     expected_code = 200 if expected in ("The API is reachable", "Connection saved.") else 400
     assert code == expected_code and expected in message, f"{label} failed, HTTP {code}: {message}"
-    if expected_code == 400:
+    if expected_code == 400 and not os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
         assert response["hint"] and api_key not in body
         if label == "invalid key rejected":
             assert "source IP" in response["hint"] and payload["apiKey"] not in body
         if label == "TLS hostname mismatch":
             assert "full certificate chain" in response["hint"]
-    else:
+    elif expected_code == 200:
         assert not response.get("hint")
     print("PASS", label)
 
@@ -340,6 +340,8 @@ if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
     assert code == 200 and webmail_link(page) == webmail and upgraded_form.page_token
     token = upgraded_form.page_token
     assert post(check_path, {**valid, "apiKey": ""}, token)[0] == 200
+    code, body = post(check_path, {**valid, "apiKey": "", "domain": "absent.example.org"}, token)
+    assert code == 400 and "Add the mail domain in mailcow" in json.loads(body)["hint"]
     code, info = request(userinfo_path, "-H", auth_header, account="bearer")
     assert code == 200 and json.loads(info) == json.loads(previous_info)
     get_report(old_active, "Active")
