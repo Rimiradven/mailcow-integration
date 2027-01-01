@@ -14,23 +14,28 @@ script('mailcow_integration', 'admin');
               data-saved-key="<?php p($l->t('API key saved')); ?>">
             <label for="mailcow-url"><?php p($l->t('Mailcow server URL')); ?></label>
             <input id="mailcow-url" name="url" type="url" placeholder="https://mail.example.org"
-                   value="<?php p($_['url']); ?>" maxlength="270" required>
+                   value="<?php p($_['url']); ?>" maxlength="270" aria-describedby="mailcow-url-help" required>
+            <p id="mailcow-url-help" class="mailcow-field-help">
+                <?php p($l->t('Enter the base HTTPS address of the mailcow web interface, such as https://mail.example.org. Use the hostname covered by its TLS certificate. If the interface uses a custom HTTPS port, add it after the hostname. The integration adds the API path itself.')); ?>
+            </p>
 
             <label for="mailcow-domain"><?php p($l->t('Mail domain')); ?></label>
             <input id="mailcow-domain" name="domain" type="text" placeholder="example.org"
                    value="<?php p($_['domain']); ?>" maxlength="253" autocapitalize="off" spellcheck="false"
                    aria-describedby="mailcow-domain-help" required>
             <p id="mailcow-domain-help" class="mailcow-field-help">
-                <?php p($l->t('Use the part of the mailbox address after @.')); ?>
+                <?php p($l->t('Enter the part after @ in the addresses you want to create. For alex@example.org, enter example.org, even if the server is mail.example.org. This domain must be active in mailcow.')); ?>
             </p>
 
             <label for="mailcow-api-key"><?php p($l->t('Mailcow API key')); ?></label>
             <input id="mailcow-api-key" name="apiKey" type="password" maxlength="256" autocomplete="new-password"
                    placeholder="<?php p($_['hasKey'] ? $l->t('API key saved') : ''); ?>"
                    aria-describedby="mailcow-api-help">
-            <p id="mailcow-api-help" class="mailcow-field-help">
-                <?php p($l->t('Use a read-only key for checks or a read/write key to manage mailboxes. Allow the Nextcloud server address in mailcow.')); ?>
-            </p>
+            <div id="mailcow-api-help" class="mailcow-field-help">
+                <p><?php p($l->t('In the mailcow admin interface, open the API settings and copy a key. A read-only key is enough to check the connection and view mailbox status. Use a read/write key to create or enable and disable mailboxes or change their sign-in method.')); ?></p>
+                <p><?php p($l->t('In the API allowlist, enter the source IP that mailcow sees for requests from Nextcloud. If the traffic passes through NAT or a proxy, this may be the address of that gateway.')); ?></p>
+                <p><?php p($l->t('After saving a key, leave this field empty to reuse it for the same server URL and private IP. Enter the key again if either address changes.')); ?></p>
+            </div>
 
             <details<?php if ($_['privateIp'] !== ''): ?> open<?php endif; ?>>
                 <summary><?php p($l->t('Private network')); ?></summary>
@@ -38,22 +43,26 @@ script('mailcow_integration', 'admin');
                 <input id="mailcow-private-ip" name="privateIp" type="text" maxlength="45" autocomplete="off"
                        value="<?php p($_['privateIp']); ?>" placeholder="192.168.10.20" aria-describedby="mailcow-private-help">
                 <p id="mailcow-private-help" class="mailcow-field-help">
-                    <?php p($l->t('Specify an address reachable from Nextcloud. The hostname in the HTTPS URL must match the certificate.')); ?>
+                    <?php p($l->t('Leave this field empty when Nextcloud can reach mailcow through its public DNS address. If Nextcloud must use a private route, enter the internal IPv4 or IPv6 address reachable from the Nextcloud server. Requests go to that IP and still use the hostname from the HTTPS URL to verify TLS.')); ?>
                 </p>
             </details>
 
             <label for="mailcow-auto-provision">
-                <input id="mailcow-auto-provision" name="autoProvision" type="checkbox"<?php if ($_['autoProvision']): ?> checked<?php endif; ?>>
+                <input id="mailcow-auto-provision" name="autoProvision" type="checkbox"
+                       aria-describedby="mailcow-auto-help"<?php if ($_['autoProvision']): ?> checked<?php endif; ?>>
                 <?php p($l->t('Manage mailboxes for new and re-enabled local users')); ?>
             </label>
-            <p class="mailcow-field-help">
-                <?php p($l->t('New mailboxes have a 5 GB quota. Lifecycle updates continue for already managed mailboxes.')); ?>
+            <p id="mailcow-auto-help" class="mailcow-field-help">
+                <?php p($l->t('When a local account is created or re-enabled, the integration uses its login in lowercase to build the mailbox address. New mailboxes have a 5 GiB quota. Clearing this option pauses enrollment of new mailboxes. Mailboxes already linked continue to follow their account status.')); ?>
             </p>
 
             <div class="mailcow-actions">
-                <button type="submit" value="check"><?php p($l->t('Check connection')); ?></button>
-                <button type="submit" value="save" class="primary"><?php p($l->t('Save')); ?></button>
+                <button type="submit" value="check" aria-describedby="mailcow-actions-help"><?php p($l->t('Check connection')); ?></button>
+                <button type="submit" value="save" class="primary" aria-describedby="mailcow-actions-help"><?php p($l->t('Save')); ?></button>
             </div>
+            <p id="mailcow-actions-help" class="mailcow-field-help">
+                <?php p($l->t('Check connection tests HTTPS, API access and whether the domain is active using the values in this form. It only reads the domain record. Save repeats the check and stores the settings if it succeeds.')); ?>
+            </p>
             <p id="mailcow-connection-result" role="status">
                 <span data-message></span><span class="mailcow-hint" data-hint hidden></span>
             </p>
