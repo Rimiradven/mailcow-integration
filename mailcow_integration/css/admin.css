@@ -98,8 +98,26 @@
     margin-block-start: 4px;
 }
 
+#mailcow-sso .mailcow-endpoints {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin: 16px 0;
+}
+
+#mailcow-sso .mailcow-endpoints dt,
 #mailcow-sso .mailcow-endpoints dd {
-    margin: 0 0 8px;
+    display: block;
+    margin: 0;
+}
+
+#mailcow-sso .mailcow-endpoints dt {
+    font-weight: 600;
+    margin-block-end: 4px;
+}
+
+#mailcow-sso .mailcow-endpoints code {
+    white-space: normal;
     overflow-wrap: anywhere;
 }
 

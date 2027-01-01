@@ -118,9 +118,18 @@ script('mailcow_integration', 'admin');
         <?php else: ?>
             <p><?php p($l->t('In mailcow, configure Generic-OIDC with a dedicated confidential client, the openid scope and TLS verification. Turn off mailbox creation at first sign-in.')); ?></p>
             <dl class="mailcow-endpoints">
-                <dt><?php p($l->t('Authorization endpoint')); ?></dt><dd><code id="mailcow-authorize-url"><?php p($_['oidcEndpoints']['authorize_url']); ?></code></dd>
-                <dt><?php p($l->t('Token endpoint')); ?></dt><dd><code id="mailcow-token-url"><?php p($_['oidcEndpoints']['token_url']); ?></code></dd>
-                <dt><?php p($l->t('UserInfo endpoint')); ?></dt><dd><code id="mailcow-userinfo-url"><?php p($_['oidcEndpoints']['userinfo_url']); ?></code></dd>
+                <div>
+                    <dt><?php p($l->t('Authorization endpoint')); ?></dt>
+                    <dd><code id="mailcow-authorize-url"><?php p($_['oidcEndpoints']['authorize_url']); ?></code></dd>
+                </div>
+                <div>
+                    <dt><?php p($l->t('Token endpoint')); ?></dt>
+                    <dd><code id="mailcow-token-url"><?php p($_['oidcEndpoints']['token_url']); ?></code></dd>
+                </div>
+                <div>
+                    <dt><?php p($l->t('UserInfo endpoint')); ?></dt>
+                    <dd><code id="mailcow-userinfo-url"><?php p($_['oidcEndpoints']['userinfo_url']); ?></code></dd>
+                </div>
             </dl>
             <form id="mailcow-sso-form" method="post" data-failed="<?php p($l->t('Could not save SSO settings.')); ?>">
                 <label for="mailcow-oidc-id"><?php p($l->t('OIDC client ID')); ?></label>
