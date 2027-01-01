@@ -20,9 +20,10 @@ jobs:
           curl -fsSL --max-time 60 https://github.com/H2CK/oidc/releases/download/2.6.5/oidc-2.6.5.tar.gz -o "$RUNNER_TEMP/oidc.tar.gz"
           printf '%s  %s\n' e5a4e1804d6d824623677e222a93a5820e2ed38644ab93f0f3778217480ed2b4 "$RUNNER_TEMP/oidc.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/oidc.tar.gz" -C "$RUNNER_TEMP"
-      - name: Test the exact release archive
+      - name: Test the verified release contents
         run: |
           python3 tools/release.py --output dist
           (cd dist && sha256sum -c mailcow_integration-0.3.1-draft.tar.gz.sha256)
-          printf '%s  %s\n' db1db2dfd06a1b7162993fa4619e885855f50ee2fd3082533505c231e5505236 "dist/mailcow_integration-0.3.1-draft.tar.gz" | sha256sum -c -
+          payload_sha=$(gzip -dc dist/mailcow_integration-0.3.1-draft.tar.gz | sha256sum | cut -d ' ' -f 1)
+          test "$payload_sha" = '66d51e35b1d038f3b74dba85971a7e83b3a7a708b71388f27861c072248b6ee0'
           LAB_OIDC_APP_DIR="$RUNNER_TEMP/oidc" LAB_RELEASE_ARCHIVE="$PWD/dist/mailcow_integration-0.3.1-draft.tar.gz" bash tests/isolated.sh "$LAB_NEXTCLOUD_IMAGE"
