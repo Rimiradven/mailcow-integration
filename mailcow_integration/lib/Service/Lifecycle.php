@@ -5,6 +5,7 @@ namespace OCA\MailcowIntegration\Service;
 
 use OCP\IConfig;
 use OCP\IUser;
+use Psr\Log\LoggerInterface;
 
 final class Lifecycle {
     public const OWNER_KEY = 'mailbox_owner';
@@ -15,6 +16,9 @@ final class Lifecycle {
         private MailcowClient $client,
         private IConfig $config,
         private SsoSettings $sso,
+        private OperationLog $operations,
+        private LoggerInterface $logger,
+        private ProvisioningRules $rules,
     ) {}
 
     public function onAccount(IUser $user, int $wanted): void {
@@ -23,24 +27,11 @@ final class Lifecycle {
         if ($config === null || $user->getBackendClassName() !== 'Database') {
             return;
         }
-        $address = MailboxAddress::forUid($uid, $config['domain']);
-        if ($address === null) {
-            return;
-        }
-        $id = hash('sha256', $address);
         $target = $this->target($config);
-        $account = $this->accounts->get($id);
+        $account = $this->accounts->forUser($uid, $target);
         if ($account === null) {
-            if ($wanted !== Accounts::ACTIVE || !($config['autoProvision'] ?? false)) {
-                return;
-            }
-            $owner = bin2hex(random_bytes(16));
-            if ($this->accounts->enroll($id, [
-                'target' => $target, 'uid' => $uid, 'address' => $address, 'owner' => $owner,
-                'sso' => (int)($this->sso->load()['newMailboxes'] ?? false),
-            ])) {
-                $this->config->setUserValue($uid, ConnectionStore::APP, self::OWNER_KEY, $owner);
-                $this->reconcile($id);
+            if ($wanted === Accounts::ACTIVE) {
+                $this->autoEnroll($user, $config);
             }
             return;
         }
@@ -48,17 +39,105 @@ final class Lifecycle {
             return;
         }
         $this->accounts->signal($account, $wanted === Accounts::ACTIVE && !$this->owns($account) ? Accounts::RETIRED : $wanted);
-        $this->reconcile($id);
+        $this->reconcile($account['id'], 'event');
+    }
+
+    public function enrollUnmanaged(IUser $user): void {
+        $config = $this->store->load();
+        if ($config !== null && $this->accounts->forUser($user->getUID(), $this->target($config)) === null) {
+            $this->autoEnroll($user, $config);
+        }
+    }
+
+    private function autoEnroll(IUser $user, #[\SensitiveParameter] array $config): void {
+        if (!($config['autoProvision'] ?? false) || !$user->isEnabled() || $user->getBackendClassName() !== 'Database') {
+            return;
+        }
+        $rule = $this->rules->forUser($user, $config['domain']);
+        $address = $rule === null ? null : MailboxAddress::forUid($user->getUID(), $rule['domain']);
+        if ($address !== null) {
+            $this->enroll($user, $address, $rule['quota'], $this->target($config), 'event');
+        }
     }
 
     public function target(#[\SensitiveParameter] array $config): string {
         return hash('sha256', json_encode([$config['url'], $config['domain'], $config['privateIp']], JSON_THROW_ON_ERROR));
     }
 
+    public function previewEnrollment(IUser $user, #[\SensitiveParameter] array $config): array {
+        $uid = $user->getUID();
+        if ($user->getBackendClassName() !== 'Database') {
+            return ['state' => 'unsupported', 'address' => '', 'quota' => 0];
+        }
+        $target = $this->target($config);
+        $bound = $this->accounts->forUser($uid, $target);
+        $rule = $this->rules->forUser($user, $config['domain']);
+        $address = $bound['address'] ?? ($rule === null ? null : MailboxAddress::forUid($uid, $rule['domain']));
+        $quota = (int)($bound['quota_mib'] ?? $rule['quota'] ?? 0);
+        if ($address === null) {
+            return ['state' => $rule === null ? 'restricted' : 'unsupported', 'address' => '', 'quota' => 0];
+        }
+        if (!$user->isEnabled()) {
+            return ['state' => 'disabled', 'address' => $address, 'quota' => $quota];
+        }
+        $account = $bound ?? $this->accounts->get(hash('sha256', $address));
+        if ($account !== null) {
+            return [
+                'state' => $account['uid'] === $uid && $account['target'] === $target
+                    && (int)$account['wanted'] !== Accounts::RETIRED && $this->owns($account) ? 'managed' : 'conflict',
+                'address' => $address,
+                'quota' => $quota,
+            ];
+        }
+        $box = $this->client->mailbox($this->endpoint($config), $config['apiKey'], $address);
+        return ['state' => $box === null ? 'ready' : 'conflict', 'address' => $address, 'quota' => $quota];
+    }
+
+    public function enrollExisting(IUser $user, string $address, int $quota): bool {
+        $config = $this->store->load();
+        if ($config === null) {
+            return false;
+        }
+        $plan = $this->previewEnrollment($user, $config);
+        if ($plan['state'] !== 'ready' || $plan['address'] !== $address || $plan['quota'] !== $quota) {
+            return false;
+        }
+        return $this->enroll($user, $address, $plan['quota'], $this->target($config), 'wizard');
+    }
+
+    private function enroll(IUser $user, string $address, int $quota, string $target, string $origin): bool {
+        $uid = $user->getUID();
+        $id = hash('sha256', $address);
+        $owner = bin2hex(random_bytes(16));
+        if (!$this->accounts->enroll($id, [
+            'target' => $target, 'uid' => $uid, 'address' => $address, 'owner' => $owner, 'quota_mib' => $quota,
+            'sso' => (int)($this->sso->load()['newMailboxes'] ?? false),
+        ])) {
+            return false;
+        }
+        $this->config->setUserValue($uid, ConnectionStore::APP, self::OWNER_KEY, $owner);
+        $this->reconcile($id, $origin);
+        return true;
+    }
+
     public function retry(): void {
         foreach ($this->accounts->pending() as $id) {
-            $this->reconcile($id);
+            $this->reconcile($id, 'scheduled');
         }
+    }
+
+    public function needsRetry(array $account): bool {
+        return (int)$account['due'] > 0
+            || !in_array($account['status'], ['active', 'disabled', 'missing'], true)
+            || ((int)$account['wanted'] === Accounts::ACTIVE) !== ($account['status'] === 'active');
+    }
+
+    public function retryMailbox(array $account): bool {
+        if (!$this->needsRetry($account) || !$this->accounts->queueRetry($account)) {
+            return false;
+        }
+        $this->reconcile($account['id'], 'manual');
+        return true;
     }
 
     public function observe(array $account): string {
@@ -82,18 +161,28 @@ final class Lifecycle {
 
     public function ssoMailbox(IUser $user): ?string {
         $config = $this->store->load();
-        if ($config === null || !$user->isEnabled() || $user->getBackendClassName() !== 'Database') {
+        $account = $config === null ? null : $this->activeAccount($user, $config);
+        if ($account === null || (int)$account['sso'] !== 1) {
             return null;
         }
-        $address = MailboxAddress::forUid($user->getUID(), $config['domain']);
-        $account = $address === null ? null : $this->accounts->get(hash('sha256', $address));
-        if ($account === null || $account['uid'] !== $user->getUID() || $account['target'] !== $this->target($config)
-            || (int)$account['wanted'] !== Accounts::ACTIVE || (int)$account['sso'] !== 1 || !$this->owns($account)) {
-            return null;
-        }
+        $address = $account['address'];
         $box = $this->client->mailbox($this->endpoint($config), $config['apiKey'], $address);
         return $box !== null && $box['created'] === $account['mailbox_created']
             && $box['active'] && $box['authsource'] === 'generic-oidc' ? $address : null;
+    }
+
+    public function clientMailbox(IUser $user, #[\SensitiveParameter] array $config): ?string {
+        $account = $this->activeAccount($user, $config);
+        return $account !== null && $account['status'] === 'active' ? $account['address'] : null;
+    }
+
+    private function activeAccount(IUser $user, #[\SensitiveParameter] array $config): ?array {
+        if (!$user->isEnabled() || $user->getBackendClassName() !== 'Database') {
+            return null;
+        }
+        $account = $this->accounts->forUser($user->getUID(), $this->target($config));
+        return $account !== null && $account['uid'] === $user->getUID()
+            && (int)$account['wanted'] === Accounts::ACTIVE && $this->owns($account) ? $account : null;
     }
 
     public function requestSso(string $id, bool $enable): bool {
@@ -106,11 +195,11 @@ final class Lifecycle {
         if (!$this->accounts->requestSso($id, $enable)) {
             return false;
         }
-        $this->reconcile($id);
+        $this->reconcile($id, 'sso');
         return true;
     }
 
-    private function reconcile(string $id): void {
+    private function reconcile(string $id, string $origin): void {
         $token = bin2hex(random_bytes(16));
         if (!$this->accounts->claim($id, $token)) {
             return;
@@ -123,21 +212,28 @@ final class Lifecycle {
                 if ($account === null || (int)$account['due'] === 0 || $config === null) {
                     return;
                 }
-                $retry = false;
+                $reason = '';
                 try {
                     $status = $this->apply($account, $token, $config);
                 } catch (ConnectionError $e) {
-                    if ($e->getMessage() === 'lease_lost') {
+                    $reason = $e->getMessage();
+                    if ($reason === 'lease_lost') {
                         return;
                     }
-                    $status = match ($e->getMessage()) {
+                    $status = match ($reason) {
                         'api_rejected', 'write_rejected' => 'write_failed',
                         default => 'api_error',
                     };
-                    $retry = true;
                 }
                 $restored = (int)$account['sso'] === -1 && $status === 'active';
-                if ($this->accounts->complete($id, $token, $account['revision'], $status, $retry, $restored)) {
+                $at = time();
+                $nextAt = $reason !== '' || $status === 'pending' ? $at + 60 : 0;
+                if ($this->accounts->complete($account, $token, $status, $at, $nextAt, $restored)) {
+                    try {
+                        $this->operations->record($id, $origin, (int)$account['wanted'], $status, $reason, $at, $nextAt);
+                    } catch (\Exception) {
+                        $this->logger->warning('Could not write the mailbox operation log.', ['app' => ConnectionStore::APP]);
+                    }
                     return;
                 }
             }
@@ -162,7 +258,8 @@ final class Lifecycle {
             if (!$active) {
                 return 'missing';
             }
-            $this->client->createMailbox($endpoint, $key, $localPart, $provisioningName);
+            $mailboxDomain = substr($address, strlen($localPart) + 1);
+            $this->client->createMailbox($endpoint, $key, $localPart, $mailboxDomain, $provisioningName, (int)$account['quota_mib']);
             $box = $this->client->mailbox($endpoint, $key, $address);
             if ($box === null) {
                 throw new ConnectionError('creation_unconfirmed');

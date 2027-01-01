@@ -8,6 +8,8 @@ When optional OIDC is enabled, mailcow requests the identity of the linked mailb
 
 The app stores binding state to retry failed requests and prevent a reused Nextcloud account ID from claiming an earlier mailbox. Disabling or deleting a Nextcloud account disables the mailbox without deleting mail. The operator manages mail retention and removal in mailcow. Remove or revoke the integration's API key in mailcow when decommissioning it.
 
+The local operation log retains timestamps, the binding identifier, the desired state, outcome and retry information for 30 days. Nextcloud administrator notifications identify the affected mailbox when a disable operation repeatedly fails. The connection diagnostics download contains test results, without addresses, passwords, API keys or API response bodies.
+
 # Обработка данных
 
 Интеграция работает на сервере Nextcloud администратора. Она обращается к настроенному mailcow для проверки, создания и изменения доступности ящиков. В приложении нет аналитики, телеметрии или собственного внешнего сервера.
@@ -17,3 +19,5 @@ Nextcloud хранит адрес сервера и домен mailcow, ключ
 При входе через OIDC mailcow запрашивает у Nextcloud идентификатор связанного ящика. Ответ выдаётся только для действующего токена настроенного клиента, включённого пользователя и его активного ящика. Пароли Nextcloud, данные регистрации ключей безопасности и секреты второго фактора остаются в Nextcloud. Интеграция не читает письма.
 
 Состояние привязки хранится для повтора операций после сбоя и защиты старых ящиков при повторном использовании логина. При отключении или удалении пользователя доступ к ящику отключается, письма сохраняются. Срок хранения и удаление писем задаёт администратор mailcow. При выводе интеграции из эксплуатации отзовите её ключ API в mailcow.
+
+Локальный журнал операций хранит время, идентификатор привязки, ожидаемое состояние, результат и сведения о повторе за 30 дней. Уведомление администратору Nextcloud о повторяющейся ошибке отключения содержит адрес затронутого ящика. В файл диагностики входят результаты проверки подключения. Адреса, пароли, ключи и тела ответов API в выгрузку не входят.

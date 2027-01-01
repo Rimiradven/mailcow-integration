@@ -22,6 +22,8 @@ webmail_path = "/apps/mailcow_integration/admin/webmail"
 report_path = "/apps/mailcow_integration/admin/report/"
 sso_path = "/apps/mailcow_integration/admin/sso"
 userinfo_path = "/apps/mailcow_integration/oidc/userinfo"
+enrollment_path = "/apps/mailcow_integration/admin/enrollment"
+clients_path = "/apps/mailcow_integration/admin/clients"
 mailcow_redirect = "https://mailcow.test:8443/"
 
 
@@ -60,7 +62,8 @@ def request(path, *args, account="admin", with_location=False, timeout=15):
     jar = f"/tmp/mailcow-product-{account}.cookies"
     command = [
         "docker", "exec", container, "curl", "-sS", "--max-time", str(timeout),
-        "-b", jar, "-c", jar, "-w", "\n%{http_code}\t%{redirect_url}", *args, base + path,
+        "-b", jar, "-c", jar, "-w", "\n%{http_code}\t%{redirect_url}", *args,
+        (origin if path.startswith("/ocs/") else base) + path,
     ]
     response = subprocess.run(command, capture_output=True, text=True)
     if response.returncode:
@@ -465,14 +468,28 @@ print("PASS delivery uncertainty recovers the same mailbox and preserves its dis
 
 add_user("write-denied-lab")
 get_report("write-denied-lab@example.org", "Missing", hint="Mailcow refused a change")
-run_retry()
+write_path = report_path + sha256(b"write-denied-lab@example.org").hexdigest()
+code, body = post(write_path + "/history", {}, token)
+entries = json.loads(body)["entries"]
+assert code == 200 and entries[0]["nextAt"] > entries[0]["attemptedAt"] and entries[0]["reason"]
+code, body = post(write_path + "/retry", {}, token)
+assert code == 200 and json.loads(body)["status"] == "Active"
 get_report("write-denied-lab@example.org", "Active", hint="")
-print("PASS rejected write retains its guidance on refresh and clears it after retry")
+code, body = post(write_path + "/history", {}, token)
+assert code == 200 and json.loads(body)["entries"][0]["source"] == "Manual retry"
+assert post(write_path + "/retry", {}, token)[0] == 409
+print("PASS operation history records the rejected write and the manual retry")
 
 for path, payload in ((webmail_path, {"url": url}), (report_path + sha256(mailbox.encode()).hexdigest(), {})):
     code, _ = post(path, payload, parser.page_token or parser.form_token, account="user")
     assert code == 403
 print("PASS non-admin cannot change the SOGo link or check the report")
+
+for path in (enrollment_path + "/preview", enrollment_path, enrollment_path + "/rules", clients_path,
+             write_path + "/retry", write_path + "/history"):
+    code, _ = post(path, {}, parser.page_token or parser.form_token, account="user")
+    assert code == 403, (path, code)
+print("PASS non-admin cannot access the new administration operations")
 
 add_user("missed-delete")
 get_report("missed-delete@example.org", "Active")
@@ -572,3 +589,123 @@ if oidc_client:
     assert code == 401
     get_report("mailcow-lab-user@example.org", "Disabled")
     print("PASS real authorization-code flow and UserInfo with client, token and disabled-account checks")
+
+
+code, body = post(check_path, valid, token)
+report = json.loads(body)["diagnostics"]
+assert code == 200 and report["result"] == "passed" and any(step["state"] == "private" for step in report["steps"])
+code, body = post(check_path, {**valid, "apiKey": "invalid-key-for-the-fixture"}, token)
+report = json.loads(body)["diagnostics"]
+assert code == 400 and next(step for step in report["steps"] if step["step"] == "api")["state"] == "failed"
+assert "domain" in {step["step"] for step in report["steps"] if step["state"] == "skipped"}
+assert not any(item in json.dumps(report) for item in (api_key, fixture_ip, "example.org", "mailcow.test", "invalid-key-for-the-fixture"))
+print("PASS diagnostics show ordered results and contain no connection secrets or addresses")
+
+rules_path = enrollment_path + "/rules"
+occ("group:add", "mailcow-team")
+occ("group:add", "mailcow-priority")
+rules = [
+    {"group": "mailcow-priority", "domain": "team.example.org", "quota": 2048},
+    {"group": "mailcow-team", "domain": "example.org", "quota": 5120},
+]
+code, _ = post(rules_path, {"rules": [{**rules[0], "domain": "inactive.example.org"}], "restricted": True}, token)
+assert code == 400
+assert post(rules_path, {"rules": rules, "restricted": True}, token)[0] == 200
+code, _ = post(save_path, {**valid, "apiKey": "", "autoProvision": "on"}, token)
+assert code == 200, "Could not enable automatic enrollment for group tests"
+add_user("policy-no-match-lab")
+code, body = post(enrollment_path + "/preview", {"search": "policy-no-match-lab", "page": 0}, token)
+assert code == 200 and not json.loads(body)["rows"][0]["ready"]
+assert fixture_request("/api/v1/get/mailbox/policy-no-match-lab@example.org") == []
+occ("group:adduser", "mailcow-priority", "policy-no-match-lab")
+get_report("policy-no-match-lab@team.example.org", "Active")
+policy_password = "Test!Pass9-" + secrets.token_hex(18)
+occ("user:add", "--password-from-env", "--group", "mailcow-team", "--group", "mailcow-priority",
+    "policy-group-lab", password=policy_password + "\n")
+group_box = fixture_request("/api/v1/get/mailbox/policy-group-lab@team.example.org")
+assert group_box["quota"] == 2048 and group_box["active_int"] == 1
+assert fixture_request("/api/v1/get/mailbox/policy-group-lab@example.org") == []
+occ("group:removeuser", "mailcow-priority", "policy-group-lab")
+occ("user:disable", "policy-group-lab")
+get_report("policy-group-lab@team.example.org", "Disabled")
+occ("user:enable", "policy-group-lab")
+get_report("policy-group-lab@team.example.org", "Active")
+if oidc_client:
+    login("policy-group-lab", policy_password, account="policy")
+    issued = issue_token(oidc_client, mailcow_redirect, account="policy")
+    code, body = request(userinfo_path, "-H", "Authorization: Bearer " + issued["access_token"], account="bearer")
+    assert code == 200 and json.loads(body)["email"] == "policy-group-lab@team.example.org"
+print("PASS group enrollment applies the first domain and quota rule and preserves binding and SSO after group changes")
+
+code, _ = post(save_path, {**valid, "apiKey": ""}, token)
+assert code == 200
+wizard_password = "Test!Pass9-" + secrets.token_hex(18)
+add_user("wizard-lab", wizard_password)
+occ("group:adduser", "mailcow-team", "wizard-lab")
+code, body = post(enrollment_path + "/preview", {"search": "wizard-lab", "page": 0}, token)
+row, = json.loads(body)["rows"]
+assert code == 200 and row["ready"] and row["quota"] == 5120
+assert fixture_request("/api/v1/get/mailbox/wizard-lab@example.org") == []
+selection = {key: row[key] for key in ("uid", "address", "quota")}
+assert post(enrollment_path, {**selection, "quota": 1}, token)[0] == 409
+assert post(enrollment_path, selection, token)[0] == 200
+assert post(enrollment_path, selection, token)[0] == 409
+get_report(row["address"], "Active")
+code, body = post(enrollment_path + "/preview", {"search": "reserved", "page": 0}, token)
+assert code == 200 and "Address in use" in json.loads(body)["rows"][0]["label"]
+print("PASS wizard previews availability, rejects stale selection and duplicate enrollment, and creates a selected mailbox")
+
+assert post(clients_path, {"host": "https://mail.example.org", "smtp": "587"}, token)[0] == 400
+assert post(clients_path, {"host": "mail.example.org", "smtp": "587"}, token)[0] == 200
+login("wizard-lab", wizard_password, account="wizard")
+code, page = request("/settings/user/mailcow-client", account="wizard")
+assert code == 200 and all(value in page for value in ("wizard-lab@example.org", "mail.example.org", "993", "587", "STARTTLS"))
+assert api_key not in page
+print("PASS a user sees their own client settings and no API credential")
+
+occ("app:enable", "notifications")
+alert_path = report_path + sha256(b"wizard-lab@example.org").hexdigest()
+fixture_request("/fixture/deny-disable", {"address": "wizard-lab@example.org", "deny": True})
+fixture_request("/fixture/domain-unavailable", {"unavailable": True})
+occ("user:disable", "wizard-lab")
+maintenance = r'''
+    require "lib/base.php";
+    $job = \OCA\MailcowIntegration\BackgroundJob\MaintainMailboxes::class;
+    if (!\OCP\Server::get(\OCP\BackgroundJob\IJobList::class)->has($job, null)) {
+        exit(11);
+    }
+    if ($argv[1] === "age") {
+        \OCP\Server::get(\OCP\IDBConnection::class)->executeStatement(
+            "UPDATE *PREFIX*mailcow_accounts SET failure_since = 1 WHERE address = ? AND failure_since > 0", ["wizard-lab@example.org"]);
+        \OCP\Server::get(\OCP\IAppConfig::class)->setValueInt("mailcow_integration", "connection_failure_since", 1);
+    }
+    \OCP\Server::get(\OCA\MailcowIntegration\Service\MailboxAlerts::class)->check();
+'''
+
+
+def maintain(mode):
+    subprocess.run(["docker", "exec", "-u", "www-data", "-w", "/var/www/html", container,
+                    "php", "-r", maintenance, mode], capture_output=True, text=True, check=True)
+
+
+def alerts(account):
+    code, body = request("/ocs/v2.php/apps/notifications/api/v2/notifications?format=json", "-H",
+                         "OCS-APIRequest: true", account=account)
+    if code == 204:
+        return []
+    assert code == 200, (account, code)
+    return [notice for notice in json.loads(body)["ocs"]["data"] if notice["app"] == "mailcow_integration"]
+
+
+maintain("initial")
+assert alerts("admin") == []
+maintain("age")
+maintain("again")
+assert len(alerts("admin")) == 2 and alerts("user") == []
+fixture_request("/fixture/domain-unavailable", {"unavailable": False})
+fixture_request("/fixture/deny-disable", {"address": "wizard-lab@example.org", "deny": False})
+assert post(alert_path + "/retry", {}, token)[0] == 200
+get_report("wizard-lab@example.org", "Disabled")
+maintain("recover")
+assert alerts("admin") == []
+print("PASS sustained domain and disable failures alert administrators once and clear on recovery")

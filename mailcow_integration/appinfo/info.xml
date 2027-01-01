@@ -6,7 +6,7 @@
     <summary lang="ru">Управляйте ящиками mailcow из Nextcloud</summary>
     <description>Connect your own mailcow server from Administration → Mailboxes. Create mailboxes for local Nextcloud accounts and update mailbox access when those accounts are disabled or enabled. Check mailbox status on demand and add a SOGo webmail link to the app menu. Optionally use Nextcloud sign-in for mailcow through a dedicated OIDC client. Connect IMAP and SMTP clients with mailcow app passwords.</description>
     <description lang="ru">Подключите свой сервер mailcow в разделе «Администрирование → Почтовые ящики». Создавайте ящики для локальных аккаунтов Nextcloud и управляйте доступом при отключении и включении аккаунтов. Проверяйте состояние ящиков и добавляйте ссылку SOGo в меню приложений. При необходимости настройте вход в mailcow через выделенный клиент OIDC. Для IMAP и SMTP используйте пароли приложений mailcow.</description>
-    <version>0.3.4</version>
+    <version>0.4.0</version>
     <licence>AGPL-3.0-or-later</licence>
     <author>Mailcow Integration contributors</author>
     <namespace>MailcowIntegration</namespace>
@@ -22,6 +22,7 @@
     </dependencies>
     <background-jobs>
         <job>OCA\MailcowIntegration\BackgroundJob\RetryMailboxes</job>
+        <job>OCA\MailcowIntegration\BackgroundJob\MaintainMailboxes</job>
     </background-jobs>
     <commands>
         <command>OCA\MailcowIntegration\Command\LegacyCandidates</command>
@@ -30,5 +31,7 @@
     <settings>
         <admin>OCA\MailcowIntegration\Settings\Admin</admin>
         <admin-section>OCA\MailcowIntegration\Settings\Section</admin-section>
+        <personal>OCA\MailcowIntegration\Settings\Personal</personal>
+        <personal-section>OCA\MailcowIntegration\Settings\PersonalSection</personal-section>
     </settings>
 </info>

@@ -1,11 +1,13 @@
 #mailcow-connection-form,
 #mailcow-webmail-form,
+#mailcow-clients-form,
 #mailcow-sso-form {
     max-width: 560px;
 }
 
 #mailcow-connection-form label,
 #mailcow-webmail-form label,
+#mailcow-clients-form label,
 #mailcow-sso-form label {
     display: block;
     font-weight: 600;
@@ -14,6 +16,7 @@
 
 #mailcow-connection-form input:not([type="checkbox"]),
 #mailcow-webmail-form input,
+#mailcow-clients-form input,
 #mailcow-sso-form input:not([type="checkbox"]) {
     box-sizing: border-box;
     max-width: 100%;
@@ -22,6 +25,7 @@
 
 #mailcow-connection-form .mailcow-field-help,
 #mailcow-webmail-form .mailcow-field-help,
+#mailcow-clients-form .mailcow-field-help,
 #mailcow-sso-form .mailcow-field-help,
 #mailcow-connection-form .mailcow-last-check {
     color: var(--color-text-maxcontrast);
@@ -41,7 +45,8 @@
 }
 
 #mailcow-connection .mailcow-actions,
-#mailcow-report .mailcow-actions {
+#mailcow-report .mailcow-actions,
+#mailcow-enrollment .mailcow-actions:not([hidden]) {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
@@ -49,17 +54,42 @@
 
 #mailcow-connection-result,
 #mailcow-webmail-result,
+#mailcow-clients-result,
+#mailcow-rules-result,
 #mailcow-sso-result,
 #mailcow-report-result {
     margin: 8px 0;
 }
 
-#mailcow-connection-result.mailcow-error,
 #mailcow-webmail-result.mailcow-error,
+#mailcow-clients-result.mailcow-error,
+#mailcow-rules-result.mailcow-error,
 #mailcow-sso-result.mailcow-error,
 #mailcow-report-result.mailcow-error {
     border-inline-start: 3px solid var(--color-error);
     padding-inline-start: 8px;
+}
+
+#mailcow-connection-result.mailcow-success {
+    --mailcow-connection-background: var(--color-success);
+    --mailcow-connection-text: var(--color-success-text);
+}
+
+#mailcow-connection-result.mailcow-error {
+    --mailcow-connection-background: var(--color-error);
+    --mailcow-connection-text: var(--color-error-text);
+}
+
+#mailcow-connection-result:is(.mailcow-success, .mailcow-error) {
+    background-color: var(--mailcow-connection-background);
+    border-inline-start: 3px solid var(--mailcow-connection-text);
+    border-radius: var(--border-radius);
+    color: var(--mailcow-connection-text);
+    padding: 8px 12px;
+}
+
+#mailcow-connection-result .mailcow-hint {
+    color: inherit;
 }
 
 .mailcow-hint:not([hidden]) {
@@ -73,18 +103,42 @@
     overflow-wrap: anywhere;
 }
 
-#mailcow-report .mailcow-table-wrap {
+#mailcow-report .mailcow-table-wrap,
+#mailcow-rules .mailcow-table-wrap,
+#mailcow-enrollment .mailcow-table-wrap {
     overflow-x: auto;
 }
 
-#mailcow-report table {
+#mailcow-report .mailcow-retry[hidden] {
+    display: none;
+}
+
+#mailcow-report .mailcow-history {
+    margin-block-start: 4px;
+}
+
+#mailcow-report .mailcow-history[open] {
+    min-width: 220px;
+}
+
+#mailcow-report .mailcow-history li {
+    margin-block: 4px;
+}
+
+#mailcow-report table,
+#mailcow-rules table,
+#mailcow-enrollment table {
     border-collapse: collapse;
     margin-block-end: 12px;
     max-width: 100%;
 }
 
 #mailcow-report th,
-#mailcow-report td {
+#mailcow-report td,
+#mailcow-rules th,
+#mailcow-rules td,
+#mailcow-enrollment th,
+#mailcow-enrollment td {
     border-block-end: 1px solid var(--color-border);
     padding: 8px 12px;
     text-align: start;

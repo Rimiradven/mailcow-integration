@@ -4,8 +4,10 @@ declare(strict_types=1);
 namespace OCA\MailcowIntegration\Controller;
 
 use OCA\MailcowIntegration\Service\Accounts;
+use OCA\MailcowIntegration\Service\ClientSettings;
 use OCA\MailcowIntegration\Service\ConnectionError;
 use OCA\MailcowIntegration\Service\Lifecycle;
+use OCA\MailcowIntegration\Service\OperationLog;
 use OCA\MailcowIntegration\Service\SsoSettings;
 use OCA\MailcowIntegration\Service\Webmail;
 use OCA\MailcowIntegration\Settings\MailboxLabels;
@@ -25,6 +27,8 @@ final class MailboxesController extends Controller {
         private MailboxLabels $labels,
         private IL10N $l10n,
         private SsoSettings $sso,
+        private OperationLog $operations,
+        private ClientSettings $clients,
     ) {
         parent::__construct($appName, $request);
     }
@@ -83,8 +87,24 @@ final class MailboxesController extends Controller {
         }
     }
 
+    public function saveClients(): JSONResponse {
+        $host = $this->request->getParam('host', '');
+        $smtp = $this->request->getParam('smtp', '465');
+        try {
+            if (!is_string($host) || strlen($host) > 253 || !is_string($smtp)) {
+                throw new ConnectionError('invalid_input');
+            }
+            $this->clients->save($host, $smtp);
+            return new JSONResponse(['message' => $this->l10n->t('Mail client settings saved.')]);
+        } catch (ConnectionError) {
+            return new JSONResponse([
+                'message' => $this->l10n->t('Enter a mail server hostname and choose port 465 or 587 for SMTP.'),
+            ], Http::STATUS_BAD_REQUEST);
+        }
+    }
+
     public function checkMailbox(string $id): JSONResponse {
-        $account = preg_match('/\A[a-f0-9]{64}\z/', $id) === 1 ? $this->accounts->get($id) : null;
+        $account = $this->getAccount($id);
         if ($account === null) {
             return new JSONResponse([
                 'message' => $this->l10n->t('Mailbox record not found.'),
@@ -104,6 +124,47 @@ final class MailboxesController extends Controller {
             'hint' => $this->labels->hint($diagnosis, (int)$account['wanted']),
             'checkedAt' => $checkedAt,
             'observed' => $observed,
+            'canRetry' => $this->lifecycle->needsRetry($observed ? array_replace($account, ['status' => $diagnosis]) : $account),
         ]);
+    }
+
+    public function history(string $id): JSONResponse {
+        if ($this->getAccount($id) === null) {
+            return new JSONResponse(['message' => $this->l10n->t('Mailbox record not found.')], Http::STATUS_NOT_FOUND);
+        }
+        $entries = [];
+        foreach ($this->operations->recent($id) as $entry) {
+            $entries[] = [
+                'source' => $this->labels->source($entry['origin']),
+                'desired' => $this->labels->desired((int)$entry['wanted']),
+                'status' => $this->labels->status($entry['outcome']),
+                'reason' => $this->labels->reason($entry['reason']),
+                'attemptedAt' => (int)$entry['attempted_at'],
+                'nextAt' => (int)$entry['next_at'],
+            ];
+        }
+        return new JSONResponse(['entries' => $entries]);
+    }
+
+    public function retryMailbox(string $id): JSONResponse {
+        $account = $this->getAccount($id);
+        if ($account === null) {
+            return new JSONResponse(['message' => $this->l10n->t('Mailbox record not found.')], Http::STATUS_NOT_FOUND);
+        }
+        if (!$this->lifecycle->retryMailbox($account)) {
+            return new JSONResponse(['message' => $this->l10n->t('No retry is available. The operation may already be running.')], Http::STATUS_CONFLICT);
+        }
+        $current = $this->accounts->get($id);
+        return new JSONResponse([
+            'message' => $this->l10n->t('Mailbox retry requested.'),
+            'status' => $this->labels->status($current['status']),
+            'hint' => $this->labels->hint($current['status'], (int)$current['wanted']),
+            'canRetry' => $this->lifecycle->needsRetry($current),
+            'checkedAt' => (int)$current['checked_at'],
+        ]);
+    }
+
+    private function getAccount(string $id): ?array {
+        return preg_match('/\A[a-f0-9]{64}\z/', $id) === 1 ? $this->accounts->get($id) : null;
     }
 }

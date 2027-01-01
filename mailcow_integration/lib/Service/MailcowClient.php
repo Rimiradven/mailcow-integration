@@ -54,11 +54,11 @@ final class MailcowClient {
         return in_array('openid', preg_split('/\s+/', trim((string)($data['client_scopes'] ?? ''))), true);
     }
 
-    public function createMailbox(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $localPart, string $provisioningName): void {
+    public function createMailbox(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $localPart, string $domain, string $provisioningName, int $quota): void {
         $password = 'Nc!9-' . bin2hex(random_bytes(24));
         $this->write($endpoint, $key, 'add/mailbox', [
-            'local_part' => $localPart, 'domain' => $endpoint->domain, 'name' => $provisioningName,
-            'quota' => 5120, 'password' => $password, 'password2' => $password,
+            'local_part' => $localPart, 'domain' => $domain, 'name' => $provisioningName,
+            'quota' => $quota, 'password' => $password, 'password2' => $password,
             'active' => '0', 'force_pw_update' => '0',
         ]);
     }

@@ -66,6 +66,12 @@ script('mailcow_integration', 'admin');
             <p id="mailcow-connection-result" role="status">
                 <span data-message></span><span class="mailcow-hint" data-hint hidden></span>
             </p>
+            <details id="mailcow-diagnostics" hidden>
+                <summary><?php p($l->t('Connection diagnostics')); ?></summary>
+                <ul></ul>
+                <button type="button" data-download><?php p($l->t('Download diagnostics')); ?></button>
+                <p class="mailcow-field-help"><?php p($l->t('The report contains test results and excludes addresses, credentials and API replies.')); ?></p>
+            </details>
             <p class="mailcow-last-check">
                 <?php p($l->t('Last successful check')); ?>
                 <time id="mailcow-checked-at"<?php if ($_['checkedAt'] !== null): ?> datetime="<?php p(gmdate(DATE_ATOM, $_['checkedAt'])); ?>"<?php endif; ?>>
@@ -87,6 +93,22 @@ script('mailcow_integration', 'admin');
             <p id="mailcow-webmail-result" role="status">
                 <span data-message></span><span class="mailcow-hint" data-hint hidden></span>
             </p>
+        </form>
+    </section>
+    <section class="section" id="mailcow-clients" aria-labelledby="mailcow-clients-title">
+        <h2 id="mailcow-clients-title"><?php p($l->t('Mail client settings')); ?></h2>
+        <form id="mailcow-clients-form" method="post" data-failed="<?php p($l->t('Could not complete the request.')); ?>">
+            <label for="mailcow-clients-host"><?php p($l->t('Hostname for IMAP and SMTP')); ?></label>
+            <input id="mailcow-clients-host" name="host" type="text" maxlength="253" placeholder="mail.example.org"
+                   value="<?php p($_['clients']['host']); ?>" aria-describedby="mailcow-clients-help">
+            <p id="mailcow-clients-help" class="mailcow-field-help"><?php p($l->t('An empty field uses the mailcow connection hostname. Users with an active managed mailbox see these settings in their personal settings.')); ?></p>
+            <label for="mailcow-clients-smtp"><?php p($l->t('Outgoing mail (SMTP)')); ?></label>
+            <select id="mailcow-clients-smtp" name="smtp">
+                <option value="465"<?php if ($_['clients']['smtp'] === 465): ?> selected<?php endif; ?>>465 · SSL/TLS</option>
+                <option value="587"<?php if ($_['clients']['smtp'] === 587): ?> selected<?php endif; ?>>587 · STARTTLS</option>
+            </select>
+            <button type="submit" class="primary"><?php p($l->t('Save')); ?></button>
+            <p id="mailcow-clients-result" role="status"><span data-message></span><span class="mailcow-hint" data-hint hidden></span></p>
         </form>
     </section>
     <section class="section" id="mailcow-sso" aria-labelledby="mailcow-sso-title">
@@ -117,8 +139,82 @@ script('mailcow_integration', 'admin');
             </form>
         <?php endif; ?>
     </section>
+    <?php if ($_['hasKey']): ?>
+    <section class="section" id="mailcow-rules" aria-labelledby="mailcow-rules-title">
+        <h2 id="mailcow-rules-title"><?php p($l->t('Enrollment rules')); ?></h2>
+        <p><?php p($l->t('The first matching group sets the mail domain and quota for new enrollments. Leave the domain empty to use the main domain. Existing bindings keep their address and quota.')); ?></p>
+        <form id="mailcow-rules-form" method="post" data-limit="<?php p($_['maxRules']); ?>"
+              data-failed="<?php p($l->t('Could not complete the request.')); ?>">
+            <label>
+                <input type="checkbox" name="restricted"<?php if ($_['rules']['restricted']): ?> checked<?php endif; ?>>
+                <?php p($l->t('Enroll only users in a matching group')); ?>
+            </label>
+            <div class="mailcow-table-wrap">
+                <table>
+                    <thead><tr>
+                        <th scope="col"><?php p($l->t('Nextcloud group ID')); ?></th>
+                        <th scope="col"><?php p($l->t('Mail domain')); ?></th>
+                        <th scope="col"><?php p($l->t('Quota in MiB')); ?></th>
+                        <th scope="col"><?php p($l->t('Actions')); ?></th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($_['rules']['rules'] as $rule): ?>
+                        <tr>
+                            <td><input data-group type="text" maxlength="255" required aria-label="<?php p($l->t('Nextcloud group ID')); ?>" value="<?php p($rule['group']); ?>"></td>
+                            <td><input data-domain type="text" maxlength="253" aria-label="<?php p($l->t('Mail domain')); ?>" value="<?php p($rule['domain']); ?>"></td>
+                            <td><input data-quota type="number" min="1" max="1048576" required aria-label="<?php p($l->t('Quota in MiB')); ?>" value="<?php p($rule['quota']); ?>"></td>
+                            <td><button type="button" data-remove-rule><?php p($l->t('Remove rule')); ?></button></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <template>
+                <tr>
+                    <td><input data-group type="text" maxlength="255" required aria-label="<?php p($l->t('Nextcloud group ID')); ?>"></td>
+                    <td><input data-domain type="text" maxlength="253" aria-label="<?php p($l->t('Mail domain')); ?>"></td>
+                    <td><input data-quota type="number" min="1" max="1048576" required aria-label="<?php p($l->t('Quota in MiB')); ?>" value="5120"></td>
+                    <td><button type="button" data-remove-rule><?php p($l->t('Remove rule')); ?></button></td>
+                </tr>
+            </template>
+            <button type="button" data-add-rule><?php p($l->t('Add rule')); ?></button>
+            <button type="submit" class="primary"><?php p($l->t('Save')); ?></button>
+            <p id="mailcow-rules-result" role="status"><span data-message></span><span class="mailcow-hint" data-hint hidden></span></p>
+        </form>
+    </section>
+    <section class="section" id="mailcow-enrollment" aria-labelledby="mailcow-enrollment-title">
+        <h2 id="mailcow-enrollment-title"><?php p($l->t('Mailboxes for existing users')); ?></h2>
+        <p><?php p($l->t('Preview the addresses and select enabled local users whose mailbox addresses are available. Review occupied addresses before using the verified legacy import.')); ?></p>
+        <form id="mailcow-enrollment-form" data-empty="<?php p($l->t('No matching users.')); ?>"
+              data-failed="<?php p($l->t('Could not complete the request.')); ?>">
+            <label for="mailcow-enrollment-search"><?php p($l->t('Find a Nextcloud user')); ?></label>
+            <input id="mailcow-enrollment-search" name="search" type="search" maxlength="100">
+            <button type="submit"><?php p($l->t('Preview mailboxes')); ?></button>
+            <p id="mailcow-enrollment-result" role="status"><span data-message></span><span data-hint hidden></span></p>
+            <div class="mailcow-table-wrap" data-enrollment-preview hidden>
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col"><?php p($l->t('Nextcloud account')); ?></th>
+                            <th scope="col"><?php p($l->t('Mailbox address')); ?></th>
+                            <th scope="col"><?php p($l->t('Quota in MiB')); ?></th>
+                            <th scope="col"><?php p($l->t('Enrollment status')); ?></th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <div class="mailcow-actions" data-enrollment-actions hidden>
+                <button type="button" data-page="-1"><?php p($l->t('Previous page')); ?></button>
+                <button type="button" data-page="1"><?php p($l->t('Next page')); ?></button>
+                <button type="button" class="primary" data-enroll disabled><?php p($l->t('Create selected mailboxes')); ?></button>
+            </div>
+        </form>
+    </section>
+    <?php endif; ?>
     <section class="section" id="mailcow-report" aria-labelledby="mailcow-report-title">
         <h2 id="mailcow-report-title"><?php p($l->t('Mailbox status')); ?></h2>
+        <p><?php p($l->t('Administrators receive a Nextcloud notification if the connection or a mailbox disable operation fails for at least 15 minutes.')); ?></p>
         <?php if ($_['mailboxes'] === []): ?>
             <p><?php p($l->t('No managed mailboxes on this page.')); ?></p>
         <?php else: ?>
@@ -138,6 +234,7 @@ script('mailcow_integration', 'admin');
                             <th scope="col"><?php p($l->t('Nextcloud account')); ?></th>
                             <th scope="col"><?php p($l->t('Mailcow status')); ?></th>
                             <th scope="col"><?php p($l->t('Checked at')); ?></th>
+                            <th scope="col"><?php p($l->t('Operations')); ?></th>
                             <?php if ($_['sso'] !== null): ?><th scope="col"><?php p($l->t('SSO')); ?></th><?php endif; ?>
                         </tr>
                     </thead>
@@ -145,14 +242,23 @@ script('mailcow_integration', 'admin');
                         <?php foreach ($_['mailboxes'] as $row): ?>
                             <tr data-id="<?php p($row['id']); ?>">
                                 <th scope="row"><?php p($row['address']); ?></th>
-                                <td><?php p(match ((int)$row['wanted']) {
-                                    1 => $l->t('Active'), 0 => $l->t('Disabled'), default => $l->t('Deleted'),
-                                }); ?></td>
+                                <td><?php p($row['desired']); ?></td>
                                 <td>
                                     <span data-status><?php p($row['status']); ?></span>
                                     <span class="mailcow-hint" data-hint<?php if ($row['hint'] === ''): ?> hidden<?php endif; ?>><?php p($row['hint']); ?></span>
                                 </td>
                                 <td><time><?php p($row['checked_at'] ? gmdate('Y-m-d H:i:s', (int)$row['checked_at']) . ' UTC' : '—'); ?></time></td>
+                                <td>
+                                    <button type="button" class="mailcow-retry"<?php if (!$row['canRetry']): ?> hidden<?php endif; ?>><?php p($l->t('Retry operation')); ?></button>
+                                    <details class="mailcow-history"
+                                             data-empty="<?php p($l->t('No mailbox operations recorded yet.')); ?>"
+                                             data-next="<?php p($l->t('Next retry')); ?>"
+                                             data-desired="<?php p($l->t('Desired state')); ?>">
+                                        <summary><?php p($l->t('Operation log')); ?></summary>
+                                        <p data-history-result role="status"></p>
+                                        <ol data-history-entries></ol>
+                                    </details>
+                                </td>
                                 <?php if ($_['sso'] !== null): ?>
                                     <td>
                                         <?php if ((int)$row['sso'] === -1): ?>
