@@ -671,8 +671,10 @@ fixture_request("/fixture/domain-unavailable", {"unavailable": True})
 occ("user:disable", "wizard-lab")
 maintenance = r'''
     require "lib/base.php";
+    \OCP\Server::get(\OCP\App\IAppManager::class)->loadApps();
     $job = \OCA\MailcowIntegration\BackgroundJob\MaintainMailboxes::class;
-    if (!\OCP\Server::get(\OCP\BackgroundJob\IJobList::class)->has($job, null)) {
+    $jobList = \OCP\Server::get(\OCP\BackgroundJob\IJobList::class);
+    if (!$jobList->has($job, null)) {
         exit(11);
     }
     if ($argv[1] === "age") {
@@ -680,7 +682,10 @@ maintenance = r'''
             "UPDATE *PREFIX*mailcow_accounts SET failure_since = 1 WHERE address = ? AND failure_since > 0", ["wizard-lab@example.org"]);
         \OCP\Server::get(\OCP\IAppConfig::class)->setValueInt("mailcow_integration", "connection_failure_since", 1);
     }
-    \OCP\Server::get(\OCA\MailcowIntegration\Service\MailboxAlerts::class)->check();
+    foreach ($jobList->getJobsIterator($job, 1, 0) as $instance) {
+        $instance->setLastRun(0);
+        $instance->start($jobList);
+    }
 '''
 
 
@@ -702,7 +707,8 @@ maintain("initial")
 assert alerts("admin") == []
 maintain("age")
 maintain("again")
-assert len(alerts("admin")) == 2 and alerts("policy") == []
+admin_alerts = alerts("admin")
+assert len(admin_alerts) == 2 and alerts("policy") == [], [notice["subject"] for notice in admin_alerts]
 fixture_request("/fixture/domain-unavailable", {"unavailable": False})
 fixture_request("/fixture/deny-disable", {"address": "wizard-lab@example.org", "deny": False})
 assert post(alert_path + "/retry", {}, token)[0] == 200
