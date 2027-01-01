@@ -1,0 +1,46 @@
+name: Verify 0.4.6 integration
+on:
+  push:
+    branches: [verify-0.4.6]
+permissions:
+  contents: read
+jobs:
+  integration:
+    name: ${{ matrix.scenario }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [sqlite-fresh, postgres-fresh, postgres-upgrade]
+    env:
+      LAB_SCENARIO: ${{ matrix.scenario }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Fetch verified test dependencies
+        run: |
+          nextcloud="nextcloud:35.0.3-apache@sha256:a46ea519c0e1f9ea7d45b9584b012055c0ff8ca5756cd18cebb3d417ee660db7"
+          docker pull "$nextcloud"
+          echo "LAB_NEXTCLOUD_IMAGE=$nextcloud" >> "$GITHUB_ENV"
+          if [[ "$LAB_SCENARIO" != sqlite-fresh ]]; then
+            postgres="postgres:17-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006"
+            docker pull "$postgres"
+            echo "LAB_POSTGRES_IMAGE=$postgres" >> "$GITHUB_ENV"
+          fi
+          curl -fsSL --max-time 60 https://github.com/H2CK/oidc/releases/download/2.6.5/oidc-2.6.5.tar.gz -o "$RUNNER_TEMP/oidc.tar.gz"
+          printf '%s  %s\n' e5a4e1804d6d824623677e222a93a5820e2ed38644ab93f0f3778217480ed2b4 "$RUNNER_TEMP/oidc.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oidc.tar.gz" -C "$RUNNER_TEMP"
+          if [[ "$LAB_SCENARIO" == postgres-upgrade ]]; then
+            curl -fsSL --max-time 60 https://github.com/Rimiradven/mailcow-integration/releases/download/v0.3.0-rc.1/mailcow_integration-0.3.0-draft.tar.gz -o "$RUNNER_TEMP/0.3.0.tar.gz"
+            printf '%s  %s\n' ba5b8b633a819451d2d3f2e6274ade606cc7397e605af26bab95fb9d3843c84e "$RUNNER_TEMP/0.3.0.tar.gz" | sha256sum -c -
+            echo "LAB_UPGRADE_FROM_ARCHIVE=$RUNNER_TEMP/0.3.0.tar.gz" >> "$GITHUB_ENV"
+          fi
+      - name: Test the verified release contents
+        run: |
+          python3 tools/release.py --output dist
+          (cd dist && sha256sum -c mailcow_integration-0.4.6-draft.tar.gz.sha256)
+          payload_sha=$(gzip -dc dist/mailcow_integration-0.4.6-draft.tar.gz | sha256sum | cut -d ' ' -f 1)
+          test "$payload_sha" = '4d8be35b30e50531ad6925691807e5c2fb5435767b88ed373d380b256e20d542'
+          LAB_OIDC_APP_DIR="$RUNNER_TEMP/oidc" LAB_RELEASE_ARCHIVE="$PWD/dist/mailcow_integration-0.4.6-draft.tar.gz" bash tests/isolated.sh "$LAB_NEXTCLOUD_IMAGE"
