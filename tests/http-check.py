@@ -292,7 +292,8 @@ def configure_sso(new_mailboxes):
 
 if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
     assert oidc_client and os.environ.get("LAB_RELEASE_ARCHIVE"), "An upgrade test requires OIDC and a target package"
-    assert occ("config:app:get", "mailcow_integration", "installed_version").strip() == "0.3.0"
+    previous_version = occ("config:app:get", "mailcow_integration", "installed_version").strip()
+    assert previous_version in ("0.3.0", "0.4.6")
     engine = "pgsql" if os.environ.get("LAB_POSTGRES_IMAGE") else "sqlite"
     assert occ("config:system:get", "dbtype").strip() == engine
     upgraded_users = {
@@ -328,7 +329,7 @@ if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
         version_file = tar.extractfile("mailcow_integration/appinfo/info.xml")
         assert version_file is not None
         target_version = ET.parse(version_file).findtext("version")
-    assert target_version and target_version != "0.3.0"
+    assert target_version and target_version != previous_version
     with target_archive.open("rb") as archive:
         subprocess.run(["docker", "exec", "-i", container, "tar", "-xzf", "-", "-C", "/var/www/html/custom_apps"], stdin=archive, check=True)
     subprocess.run(["docker", "exec", container, "chown", "-R", "33:33", app_dir], check=True)
@@ -356,7 +357,7 @@ if os.environ.get("LAB_UPGRADE_FROM_ARCHIVE"):
     run_retry()
     get_report(old_disabled, "Disabled")
     assert fixture_request("/api/v1/get/mailbox/" + old_disabled)["name"] == "Existing disabled mailbox"
-    print(f"PASS upgrade 0.3.0 to {target_version} on {engine} preserves API key, SOGo, mailbox bindings and existing OIDC token")
+    print(f"PASS upgrade {previous_version} to {target_version} on {engine} preserves API key, SOGo, mailbox bindings and existing OIDC token")
     print("PASS re-import after upgrade disables the existing mailbox of a disabled user")
 
 
@@ -437,6 +438,13 @@ for value in (0, 1048577, "2048", True, 1.5):
 for value in (500, 9876, 10241):
     assert post(quota_path, {"quota": value, "expectedBytes": 5120 * mib}, token)[0] == 409
 assert post(quota_path, {"quota": 1200, "expectedBytes": 1024 * mib}, token)[0] == 409
+fixture_request("/fixture/outage", {})
+get_report(mailbox, "Mailcow could not be checked")
+code, page = request(settings_path + "?mailcowSearch=mailbox-lab&mailcowFilter=attention")
+assert code == 200 and mailbox in page and "Mailcow could not be checked" in page
+assert post(quota_path, {"quota": 1200, "expectedBytes": 5120 * mib}, token)[0] == 409
+get_report(mailbox, "Active")
+assert post(quota_path, {"quota": 1200, "expectedBytes": 5120 * mib})[0] in (403, 412)
 before = fixture_request("/api/v1/get/mailbox/" + mailbox)
 code, raw = post(quota_path, {"quota": 1200, "expectedBytes": 5120 * mib}, token)
 assert code == 200 and json.loads(raw)["limit"] == 1200 * mib, (code, raw[:200])

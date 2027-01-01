@@ -370,7 +370,7 @@ script('mailcow_integration', 'admin');
                                     <button type="button" class="mailcow-retry"<?php if (!$row['canRetry']): ?> hidden<?php endif; ?>><?php p($l->t('Retry operation')); ?></button>
                                     <details class="mailcow-quota"<?php if ((int)$row['wanted'] !== 1 || (int)$row['due'] !== 0
                                         || (int)$row['limit_bytes'] < 0 || (int)$row['used_bytes'] < 0 || !$row['active']
-                                        || !in_array($row['audit_issue'], ['', 'quota_changed'], true)): ?> hidden<?php endif; ?>>
+                                        || !in_array($row['audit_issue'], ['ok', 'quota_changed'], true)): ?> hidden<?php endif; ?>>
                                         <summary><?php p($l->t('Change quota')); ?></summary>
                                         <form method="post">
                                             <label><?php p($l->t('Quota in MiB')); ?>

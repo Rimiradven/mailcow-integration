@@ -88,7 +88,7 @@ final class Accounts {
         $failed = !in_array($status, ['active', 'disabled', 'missing', 'pending'], true);
         $fields = [
             'status' => $status, 'checked_at' => $at, 'due' => $nextAt,
-            'limit_bytes' => -1, 'used_bytes' => -1, 'audit_issue' => '',
+            'limit_bytes' => -1, 'used_bytes' => -1, 'audit_issue' => 'ok',
             'failure_since' => $failed ? ((int)$account['failure_since'] ?: $at) : 0,
         ];
         if ($restored) {
@@ -142,10 +142,14 @@ final class Accounts {
     }
 
     public function recordObservation(string $id, string $revision, string $status, int $checkedAt, array $metrics): void {
-        $query = $this->update($id, [
-            'status' => $status, 'checked_at' => $checkedAt,
-            'used_bytes' => $metrics['used'], 'limit_bytes' => $metrics['limit'], 'audit_issue' => $metrics['issue'],
-        ]);
+        // A failed read must not disable personal settings for a previously active mailbox.
+        $fields = in_array($status, ['api_error', 'target_changed'], true)
+            ? ['audit_issue' => $status]
+            : [
+                'status' => $status, 'checked_at' => $checkedAt,
+                'used_bytes' => $metrics['used'], 'limit_bytes' => $metrics['limit'], 'audit_issue' => $metrics['issue'],
+            ];
+        $query = $this->update($id, $fields);
         $query->andWhere($query->expr()->eq('revision', $query->createNamedParameter($revision)))
             ->andWhere($query->expr()->eq('due', $query->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
             ->andWhere($query->expr()->lte('lease_until', $query->createNamedParameter(time(), IQueryBuilder::PARAM_INT)));
@@ -178,7 +182,7 @@ final class Accounts {
     public function saveQuota(array $account, string $token, int $mib, int $used): bool {
         $query = $this->leasedUpdate($account['id'], $token, [
             'quota_mib' => $mib, 'limit_bytes' => $mib * 1048576, 'used_bytes' => $used,
-            'checked_at' => time(), 'revision' => bin2hex(random_bytes(16)), 'audit_issue' => '',
+            'checked_at' => time(), 'revision' => bin2hex(random_bytes(16)), 'audit_issue' => 'ok',
         ]);
         $query->andWhere($query->expr()->eq('revision', $query->createNamedParameter($account['revision'])));
         return $query->executeStatement() === 1;

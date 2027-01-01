@@ -386,7 +386,7 @@ function bindMailcowReport() {
                 showMailcowHint(row, payload.hint)
                 row.querySelector('.mailcow-retry').hidden = !payload.canRetry
                 storage(row, payload.used, payload.limit, payload.editable)
-                showMailcowTime(row.querySelector('time'), payload.checkedAt)
+                if (payload.observed) showMailcowTime(row.querySelector('time'), payload.checkedAt)
             }
             return payload.observed
         } catch {
@@ -405,6 +405,7 @@ function bindMailcowReport() {
         let after = ''
         stopped = false
         button.disabled = all.disabled = true
+        for (const row of rows) row.querySelector('.mailcow-quota button').disabled = true
         stop.hidden = false
         showMailcowFeedback(result, button.dataset.checking)
         try {
@@ -430,6 +431,7 @@ function bindMailcowReport() {
             showMailcowFeedback(result, button.dataset.failed, mailcowRequestHint(), 'error')
         } finally {
             button.disabled = all.disabled = false
+            for (const row of rows) row.querySelector('.mailcow-quota button').disabled = false
             stop.hidden = true
         }
     }

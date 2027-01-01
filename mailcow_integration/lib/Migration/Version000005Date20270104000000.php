@@ -17,7 +17,7 @@ final class Version000005Date20270104000000 extends SimpleMigrationStep {
         foreach (['used_bytes', 'limit_bytes'] as $name) {
             $accounts->addColumn($name, Types::BIGINT, ['notnull' => true, 'default' => -1]);
         }
-        $accounts->addColumn('audit_issue', Types::STRING, ['length' => 24, 'notnull' => true, 'default' => '']);
+        $accounts->addColumn('audit_issue', Types::STRING, ['length' => 24, 'notnull' => true, 'default' => 'ok']);
         return $schema;
     }
 }

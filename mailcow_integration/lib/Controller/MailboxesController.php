@@ -162,7 +162,7 @@ final class MailboxesController extends Controller {
             'limit' => $metrics['limit'],
             'issue' => $this->labels->issue($metrics['issue']),
             'editable' => $status === 'active' && (int)$account['wanted'] === Accounts::ACTIVE
-                && (int)$account['due'] === 0 && in_array($metrics['issue'], ['', 'quota_changed'], true),
+                && (int)$account['due'] === 0 && in_array($metrics['issue'], ['ok', 'quota_changed'], true),
             'canRetry' => $this->lifecycle->needsRetry($observed ? array_replace($account, ['status' => $diagnosis]) : $account),
         ]);
     }

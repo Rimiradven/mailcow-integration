@@ -143,6 +143,8 @@ while (true) {
         }
     } elseif ($method === 'POST' && $path === '/fixture/remove' && ($input['address'] ?? '') === 'mailbox-lab@example.org') {
         unset($mailboxes['mailbox-lab@example.org']);
+    } elseif ($method === 'POST' && $path === '/fixture/outage') {
+        $failNextLookup['mailbox-lab@example.org'] = true;
     } elseif ($method === 'POST' && $path === '/fixture/oidc') {
         $oidcEndpoints = array_intersect_key($input ?? [], array_flip(['authorize_url', 'token_url', 'userinfo_url']));
     } elseif ($method === 'POST' && $path === '/fixture/deny-disable') {

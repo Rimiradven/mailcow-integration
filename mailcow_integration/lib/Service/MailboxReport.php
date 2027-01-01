@@ -10,7 +10,7 @@ final class MailboxReport {
     public function __construct(private Accounts $accounts) {}
 
     public static function attention(array $row): bool {
-        return $row['audit_issue'] !== '' || (int)$row['due'] > 0
+        return $row['audit_issue'] !== 'ok' || (int)$row['due'] > 0
             || $row['status'] !== ((int)$row['wanted'] === Accounts::ACTIVE ? 'active' : 'disabled');
     }
 

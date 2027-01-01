@@ -154,13 +154,13 @@ final class Lifecycle {
     private function accountIssue(array $account): string {
         $user = $this->users->get($account['uid']);
         if ((int)$account['wanted'] === Accounts::RETIRED) {
-            return $user === null ? '' : 'owner_changed';
+            return $user === null ? 'ok' : 'owner_changed';
         }
         if ($user === null || $user->getUID() !== $account['uid']
             || $user->getBackendClassName() !== 'Database' || !$this->owns($account)) {
             return 'owner_changed';
         }
-        return $user->isEnabled() === ((int)$account['wanted'] === Accounts::ACTIVE) ? '' : 'account_changed';
+        return $user->isEnabled() === ((int)$account['wanted'] === Accounts::ACTIVE) ? 'ok' : 'account_changed';
     }
 
     public function inspect(array $account): array {
@@ -170,7 +170,7 @@ final class Lifecycle {
         if (in_array($status, ['active', 'disabled', 'sso_mismatch'], true)) {
             $metrics['used'] = $box['used'];
             $metrics['limit'] = $box['limit'];
-            if ($metrics['issue'] === '' && $box['limit'] >= 0 && $box['limit'] !== (int)$account['quota_mib'] * 1048576) {
+            if ($metrics['issue'] === 'ok' && $box['limit'] >= 0 && $box['limit'] !== (int)$account['quota_mib'] * 1048576) {
                 $metrics['issue'] = 'quota_changed';
             }
         }
@@ -210,12 +210,15 @@ final class Lifecycle {
             $config = $this->store->load();
             if ($account === null || $config === null || $account['target'] !== $this->target($config)
                 || (int)$account['wanted'] !== Accounts::ACTIVE || (int)$account['due'] !== 0
-                || $account['mailbox_created'] === '' || $this->accountIssue($account) !== '') {
+                || $account['status'] !== 'active' || !in_array($account['audit_issue'], ['ok', 'quota_changed'], true)
+                || (int)$account['limit_bytes'] !== $expectedBytes || (int)$account['used_bytes'] < 0
+                || $account['mailbox_created'] === '' || $this->accountIssue($account) !== 'ok') {
                 throw new ConnectionError('quota_stale');
             }
             $endpoint = $this->endpoint($config);
             $box = $this->client->mailbox($endpoint, $config['apiKey'], $account['address']);
             if ($box === null || $box['created'] !== $account['mailbox_created'] || !$box['active']
+                || ((int)$account['sso'] === 1 && $box['authsource'] !== 'generic-oidc')
                 || $box['limit'] !== $expectedBytes || $box['limit'] < 0 || $box['used'] < 0
                 || !$this->hasCurrentRevision($account, $token)) {
                 throw new ConnectionError('quota_stale');
@@ -244,9 +247,10 @@ final class Lifecycle {
             return ['used' => $box['used'], 'limit' => $box['limit']];
         } finally {
             $this->accounts->release($id, $token);
-            // Do not defer a disable event that arrived during the two API requests.
+            // Pick up a disable event that arrived during the quota change.
             $latest = $this->accounts->get($id);
-            if ($latest !== null && (int)$latest['due'] > 0 && (int)$latest['due'] <= time()
+            if ($latest !== null && $account !== null && $account['revision'] !== $latest['revision']
+                && (int)$latest['due'] > 0 && (int)$latest['due'] <= time()
                 && (int)$latest['wanted'] !== Accounts::ACTIVE) {
                 $this->reconcile($id, 'event');
             }
@@ -284,7 +288,7 @@ final class Lifecycle {
         $account = $this->accounts->get($id);
         if ($account === null || (int)$account['wanted'] !== Accounts::ACTIVE || !$this->owns($account)
             || ($enable && $this->sso->load() === null) || (!$enable && (int)$account['sso'] !== 1)
-            || $this->accountIssue($account) !== '' || !in_array($this->observe($account), ['active', 'sso_mismatch'], true)) {
+            || $this->accountIssue($account) !== 'ok' || !in_array($this->observe($account), ['active', 'sso_mismatch'], true)) {
             return false;
         }
         if (!$this->accounts->requestSso($id, $enable)) {

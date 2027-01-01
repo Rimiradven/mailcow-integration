@@ -59,6 +59,7 @@ final class MailboxLabels {
 
     public function issue(string $issue): string {
         return match ($issue) {
+            'api_error', 'target_changed' => $this->status($issue),
             'owner_changed' => $this->l10n->t('The local account is missing or its owner changed. Verify the binding before making changes.'),
             'account_changed' => $this->l10n->t('The Nextcloud account state differs from the binding. Check the user and the operation log.'),
             'quota_changed' => $this->l10n->t('The mailcow limit differs from the saved quota. Verify the limit before restoring this mailbox.'),
