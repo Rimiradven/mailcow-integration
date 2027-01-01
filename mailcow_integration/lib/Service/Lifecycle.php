@@ -148,6 +148,36 @@ final class Lifecycle {
     }
 
     public function observe(array $account): string {
+        return $this->inspect($account)['status'];
+    }
+
+    private function accountIssue(array $account): string {
+        $user = $this->users->get($account['uid']);
+        if ((int)$account['wanted'] === Accounts::RETIRED) {
+            return $user === null ? '' : 'owner_changed';
+        }
+        if ($user === null || $user->getUID() !== $account['uid']
+            || $user->getBackendClassName() !== 'Database' || !$this->owns($account)) {
+            return 'owner_changed';
+        }
+        return $user->isEnabled() === ((int)$account['wanted'] === Accounts::ACTIVE) ? '' : 'account_changed';
+    }
+
+    public function inspect(array $account): array {
+        $metrics = ['used' => -1, 'limit' => -1, 'issue' => $this->accountIssue($account)];
+        $box = null;
+        $status = $this->observeMailbox($account, $box);
+        if (in_array($status, ['active', 'disabled', 'sso_mismatch'], true)) {
+            $metrics['used'] = $box['used'];
+            $metrics['limit'] = $box['limit'];
+            if ($metrics['issue'] === '' && $box['limit'] >= 0 && $box['limit'] !== (int)$account['quota_mib'] * 1048576) {
+                $metrics['issue'] = 'quota_changed';
+            }
+        }
+        return ['status' => $status] + $metrics;
+    }
+
+    private function observeMailbox(array $account, ?array &$box): string {
         try {
             $config = $this->store->load();
             if ($config === null || $account['target'] !== $this->target($config)) {
@@ -167,6 +197,59 @@ final class Lifecycle {
             return $box['active'] ? 'active' : 'disabled';
         } catch (ConnectionError) {
             return 'api_error';
+        }
+    }
+
+    public function changeQuota(string $id, int $mib, int $expectedBytes): array {
+        $token = bin2hex(random_bytes(16));
+        if (!$this->accounts->claim($id, $token)) {
+            throw new ConnectionError('quota_busy');
+        }
+        try {
+            $account = $this->accounts->get($id);
+            $config = $this->store->load();
+            if ($account === null || $config === null || $account['target'] !== $this->target($config)
+                || (int)$account['wanted'] !== Accounts::ACTIVE || (int)$account['due'] !== 0
+                || $account['mailbox_created'] === '' || $this->accountIssue($account) !== '') {
+                throw new ConnectionError('quota_stale');
+            }
+            $endpoint = $this->endpoint($config);
+            $box = $this->client->mailbox($endpoint, $config['apiKey'], $account['address']);
+            if ($box === null || $box['created'] !== $account['mailbox_created'] || !$box['active']
+                || $box['limit'] !== $expectedBytes || $box['limit'] < 0 || $box['used'] < 0
+                || !$this->hasCurrentRevision($account, $token)) {
+                throw new ConnectionError('quota_stale');
+            }
+            if ($mib < 1 || $mib > 1048576 || $mib * 1048576 < $box['used']) {
+                throw new ConnectionError('quota_invalid');
+            }
+            if ($mib * 1048576 !== $box['limit']) {
+                $this->client->setQuota($endpoint, $config['apiKey'], $account['address'], $mib);
+                $current = $this->client->mailbox($endpoint, $config['apiKey'], $account['address']);
+                if ($current === null || $current['created'] !== $box['created'] || !$current['active']
+                    || $current['authsource'] !== $box['authsource'] || $current['limit'] !== $mib * 1048576
+                    || $current['used'] < 0) {
+                    throw new ConnectionError('status_unconfirmed');
+                }
+                $box = $current;
+            }
+            if (!$this->accounts->saveQuota($account, $token, $mib, $box['used'])) {
+                throw new ConnectionError('status_unconfirmed');
+            }
+            try {
+                $this->operations->record($id, 'quota', Accounts::ACTIVE, 'active', 'mib_' . $mib, time(), 0);
+            } catch (\Exception) {
+                $this->logger->warning('Could not write the mailbox operation log.', ['app' => ConnectionStore::APP]);
+            }
+            return ['used' => $box['used'], 'limit' => $box['limit']];
+        } finally {
+            $this->accounts->release($id, $token);
+            // Do not defer a disable event that arrived during the two API requests.
+            $latest = $this->accounts->get($id);
+            if ($latest !== null && (int)$latest['due'] > 0 && (int)$latest['due'] <= time()
+                && (int)$latest['wanted'] !== Accounts::ACTIVE) {
+                $this->reconcile($id, 'event');
+            }
         }
     }
 
@@ -201,7 +284,7 @@ final class Lifecycle {
         $account = $this->accounts->get($id);
         if ($account === null || (int)$account['wanted'] !== Accounts::ACTIVE || !$this->owns($account)
             || ($enable && $this->sso->load() === null) || (!$enable && (int)$account['sso'] !== 1)
-            || !in_array($this->observe($account), ['active', 'sso_mismatch'], true)) {
+            || $this->accountIssue($account) !== '' || !in_array($this->observe($account), ['active', 'sso_mismatch'], true)) {
             return false;
         }
         if (!$this->accounts->requestSso($id, $enable)) {

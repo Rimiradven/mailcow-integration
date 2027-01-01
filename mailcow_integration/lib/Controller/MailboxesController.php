@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace OCA\MailcowIntegration\Controller;
 
 use OCA\MailcowIntegration\Service\Accounts;
+use OCA\MailcowIntegration\Service\MailboxReport;
 use OCA\MailcowIntegration\Service\ClientSettings;
 use OCA\MailcowIntegration\Service\ConnectionError;
 use OCA\MailcowIntegration\Service\Lifecycle;
@@ -22,6 +23,7 @@ final class MailboxesController extends Controller {
         string $appName,
         IRequest $request,
         private Accounts $accounts,
+        private MailboxReport $report,
         private Lifecycle $lifecycle,
         private Webmail $webmail,
         private MailboxLabels $labels,
@@ -103,6 +105,39 @@ final class MailboxesController extends Controller {
         }
     }
 
+    public function summary(): JSONResponse {
+        return new JSONResponse($this->report->read()['summary']);
+    }
+
+    public function checkIds(): JSONResponse {
+        $after = $this->request->getParam('after', '');
+        if (!is_string($after) || ($after !== '' && !preg_match('/\A[a-f0-9]{64}\z/', $after))) {
+            return new JSONResponse([], Http::STATUS_BAD_REQUEST);
+        }
+        return new JSONResponse(['ids' => $this->accounts->checkIds($after)]);
+    }
+
+    public function changeQuota(string $id): JSONResponse {
+        $mib = $this->request->getParam('quota');
+        $expected = $this->request->getParam('expectedBytes');
+        if (!is_int($mib) || $mib < 1 || $mib > 1048576 || !is_int($expected) || $expected < 0
+            || !preg_match('/\A[a-f0-9]{64}\z/', $id)) {
+            return new JSONResponse(['message' => $this->l10n->t('Enter an integer from 1 to 1048576 MiB and refresh the mailbox first.')], Http::STATUS_BAD_REQUEST);
+        }
+        try {
+            $metrics = $this->lifecycle->changeQuota($id, $mib, $expected);
+            return new JSONResponse($metrics + ['checkedAt' => time(), 'message' => $this->l10n->t('New quota: %s MiB', [$mib])]);
+        } catch (ConnectionError $e) {
+            $message = match ($e->getMessage()) {
+                'quota_invalid' => $this->l10n->t('The quota cannot be smaller than the space already used.'),
+                'quota_busy', 'quota_stale' => $this->l10n->t('The mailbox is busy or has changed. Check again before editing.'),
+                'write_rejected', 'api_rejected' => $this->l10n->t('Check the domain quota and API write access.'),
+                default => $this->l10n->t('The quota could not be confirmed. Refresh the mailbox before retrying.'),
+            };
+            return new JSONResponse(['message' => $message], Http::STATUS_CONFLICT);
+        }
+    }
+
     public function checkMailbox(string $id): JSONResponse {
         $account = $this->getAccount($id);
         if ($account === null) {
@@ -111,12 +146,11 @@ final class MailboxesController extends Controller {
                 'hint' => $this->l10n->t('Reload this page to get the current list of managed mailboxes.'),
             ], Http::STATUS_NOT_FOUND);
         }
-        $status = $this->lifecycle->observe($account);
+        $metrics = $this->lifecycle->inspect($account);
+        $status = $metrics['status'];
         $checkedAt = time();
         $observed = !in_array($status, ['api_error', 'target_changed'], true);
-        if ($observed) {
-            $this->accounts->recordObservation($id, $account['revision'], $status, $checkedAt);
-        }
+        $this->accounts->recordObservation($id, $account['revision'], $status, $checkedAt, $metrics);
         $diagnosis = $observed && $account['status'] === 'write_failed' && (int)$account['due'] > 0
             ? 'write_failed' : $status;
         return new JSONResponse([
@@ -124,6 +158,11 @@ final class MailboxesController extends Controller {
             'hint' => $this->labels->hint($diagnosis, (int)$account['wanted']),
             'checkedAt' => $checkedAt,
             'observed' => $observed,
+            'used' => $metrics['used'],
+            'limit' => $metrics['limit'],
+            'issue' => $this->labels->issue($metrics['issue']),
+            'editable' => $status === 'active' && (int)$account['wanted'] === Accounts::ACTIVE
+                && (int)$account['due'] === 0 && in_array($metrics['issue'], ['', 'quota_changed'], true),
             'canRetry' => $this->lifecycle->needsRetry($observed ? array_replace($account, ['status' => $diagnosis]) : $account),
         ]);
     }

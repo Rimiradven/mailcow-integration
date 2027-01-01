@@ -334,3 +334,79 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+#mailcow-report .mailcow-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    gap: 10px;
+    margin-block: 18px 10px;
+}
+
+#mailcow-report .mailcow-summary > div {
+    padding: 12px 14px;
+    border-radius: var(--border-radius-large);
+    background-color: var(--color-background-hover);
+    color: var(--color-text-maxcontrast);
+}
+
+#mailcow-report .mailcow-summary strong {
+    display: block;
+    font-size: 1.3em;
+    margin-block-start: 4px;
+    color: var(--color-main-text);
+    font-variant-numeric: tabular-nums;
+}
+
+#mailcow-report .mailcow-filters {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-block: 16px 8px;
+}
+
+#mailcow-report .mailcow-filters label {
+    max-width: 100%;
+    min-width: 0;
+    font-weight: 600;
+}
+
+#mailcow-report .mailcow-filters :is(input, select),
+#mailcow-report .mailcow-quota input {
+    display: block;
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    margin-inline: 0;
+}
+
+#mailcow-report .mailcow-filters input {
+    width: 300px;
+}
+
+#mailcow-report .mailcow-usage {
+    margin-top: 6px;
+    font-size: 0.9em;
+    font-weight: normal;
+    color: var(--color-text-maxcontrast);
+}
+
+#mailcow-report meter:not([hidden]) {
+    display: block;
+    width: 100%;
+    height: 14px;
+}
+
+#mailcow-report .mailcow-quota summary {
+    cursor: pointer;
+    list-style-position: inside;
+}
+
+#mailcow-report .mailcow-quota form {
+    padding-block: 8px;
+}
+
+#mailcow-report [hidden] {
+    display: none;
+}

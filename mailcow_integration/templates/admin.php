@@ -274,20 +274,66 @@ script('mailcow_integration', 'admin');
             <summary><?php p($l->t('How to read the report and retry a change')); ?></summary>
             <ol>
                 <li><?php p($l->t('Check now reads the mailcow state for this page. Compare it with the requested state in the Nextcloud column.')); ?></li>
+                <li><?php p($l->t('Review all mailboxes checks every linked address across pages. Keep this page open. Check an active mailbox to show its quota editor. For users without bindings, use Preview mailboxes above.')); ?></li>
                 <li><?php p($l->t('If a disabled user still has an active mailbox, check the operation log, API write access and Cron. After fixing the cause, click Retry operation and check again.')); ?></li>
                 <li><?php p($l->t('The log shows up to ten operations from the past 30 days. A status check alone does not add an entry.')); ?></li>
             </ol>
         </details>
         <p><?php p($l->t('Administrators receive a Nextcloud notification if the connection or a mailbox disable operation fails for at least 15 minutes.')); ?></p>
+        <?php
+        $summary = $_['summary'];
+        $counters = [
+            'total' => $l->t('Managed mailboxes'), 'active' => $l->t('Active mailboxes'),
+            'disabled' => $l->t('Disabled mailboxes'), 'attention' => $l->t('Needs attention'),
+            'full' => $l->t('At least %s full', ['80%']), 'used' => $l->t('Space used'),
+        ];
+        $filters = [
+            'all' => $l->t('All mailboxes'), 'active' => $counters['active'], 'disabled' => $counters['disabled'],
+            'attention' => $counters['attention'], 'full' => $counters['full'], 'missing' => $l->t('Missing'),
+            'conflict' => $l->t('Address conflicts'), 'pending' => $l->t('Pending'), 'sso' => $l->t('SSO'),
+        ];
+        ?>
+        <div class="mailcow-summary" data-unknown="<?php p($l->t('Not checked')); ?>"
+             data-unlimited="<?php p($l->t('Unlimited')); ?>" data-used="<?php p($summary['used']); ?>">
+            <?php foreach ($counters as $key => $title): ?>
+                <div><span><?php p($title); ?></span>
+                    <strong data-count="<?php p($key); ?>"><?php p($key === 'used' ? '—' : $summary[$key]); ?></strong>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <p class="mailcow-field-help"><?php p($l->t('Storage measured for')); ?>
+            <span data-measured><?php p($summary['measured']); ?></span> / <span data-total><?php p($summary['total']); ?></span>.
+            <?php p($l->t('Totals cover all bindings at their last check. Review compares the local account and mailbox without changing access.')); ?>
+        </p>
+        <form class="mailcow-filters" action="<?php p($_['reportUrl']); ?>" method="get">
+            <label><?php p($l->t('Login, address or domain')); ?>
+                <input type="search" name="mailcowSearch" maxlength="255" value="<?php p($_['search']); ?>" placeholder="alex@example.org">
+            </label>
+            <label><?php p($l->t('Filter')); ?>
+                <select name="mailcowFilter">
+                    <?php foreach ($filters as $key => $title): ?>
+                        <option value="<?php p($key); ?>"<?php if ($_['filter'] === $key): ?> selected<?php endif; ?>><?php p($title); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <button type="submit"><?php p($l->t('Find')); ?></button>
+            <a class="button" href="<?php p($_['reportUrl']); ?>"><?php p($l->t('Reset filters')); ?></a>
+        </form>
+        <p><?php p($l->t('Matches: %s', [$_['matches']])); ?></p>
         <?php if ($_['mailboxes'] === []): ?>
             <p><?php p($l->t('No managed mailboxes on this page.')); ?></p>
         <?php else: ?>
+            <div class="mailcow-actions">
             <button id="mailcow-report-check" type="button"
                     data-checking="<?php p($l->t('Checking the mailboxes on this page…')); ?>"
                     data-complete="<?php p($l->t('Mailbox check finished.')); ?>"
                     data-failed="<?php p($l->t('Some mailbox checks failed.')); ?>"
                     data-error="<?php p($l->t('Mailcow could not be checked')); ?>"><?php p($l->t('Check now')); ?></button>
-            <p id="mailcow-report-result" role="status">
+            <button type="button" data-review-all><?php p($l->t('Review all mailboxes')); ?></button>
+            <button type="button" data-stop-review hidden><?php p($l->t('Stop review')); ?></button>
+            </div>
+            <p id="mailcow-report-result" data-stopped="<?php p($l->t('Review stopped.')); ?>"
+               data-refresh="<?php p($l->t('Reapply the filter to update the list of matches.')); ?>" role="status">
                 <span data-message></span><span class="mailcow-hint" data-hint hidden></span>
             </p>
             <div class="mailcow-table-wrap">
@@ -305,15 +351,36 @@ script('mailcow_integration', 'admin');
                     <tbody>
                         <?php foreach ($_['mailboxes'] as $row): ?>
                             <tr data-id="<?php p($row['id']); ?>">
-                                <th scope="row"><?php p($row['address']); ?></th>
-                                <td><?php p($row['desired']); ?></td>
+                                <th scope="row">
+                                    <?php p($row['address']); ?>
+                                    <div class="mailcow-usage" data-used="<?php p($row['used_bytes']); ?>" data-limit="<?php p($row['limit_bytes']); ?>">
+                                        <span data-storage></span>
+                                        <meter min="0" max="100" low="80" high="95" optimum="0" hidden
+                                               aria-label="<?php p($l->t('Space used')); ?>"></meter>
+                                    </div>
+                                </th>
+                                <td><?php p($row['uid']); ?><br><?php p($row['desired']); ?></td>
                                 <td>
                                     <span data-status><?php p($row['status']); ?></span>
                                     <span class="mailcow-hint" data-hint<?php if ($row['hint'] === ''): ?> hidden<?php endif; ?>><?php p($row['hint']); ?></span>
+                                    <span class="mailcow-hint" data-issue><?php p($row['issue']); ?></span>
                                 </td>
                                 <td><time><?php p($row['checked_at'] ? gmdate('Y-m-d H:i:s', (int)$row['checked_at']) . ' UTC' : '—'); ?></time></td>
                                 <td>
                                     <button type="button" class="mailcow-retry"<?php if (!$row['canRetry']): ?> hidden<?php endif; ?>><?php p($l->t('Retry operation')); ?></button>
+                                    <details class="mailcow-quota"<?php if ((int)$row['wanted'] !== 1 || (int)$row['due'] !== 0
+                                        || (int)$row['limit_bytes'] < 0 || (int)$row['used_bytes'] < 0 || !$row['active']
+                                        || !in_array($row['audit_issue'], ['', 'quota_changed'], true)): ?> hidden<?php endif; ?>>
+                                        <summary><?php p($l->t('Change quota')); ?></summary>
+                                        <form method="post">
+                                            <label><?php p($l->t('Quota in MiB')); ?>
+                                                <input type="number" name="quota" required min="1" max="1048576" step="1" placeholder="5120">
+                                            </label>
+                                            <p><?php p($l->t('5120 MiB = 5 GiB. Applies only to this mailbox.')); ?></p>
+                                            <button type="submit"><?php p($l->t('Apply quota')); ?></button>
+                                        </form>
+                                    </details>
+                                    <div role="status" data-quota-message></div>
                                     <details class="mailcow-history"
                                              data-empty="<?php p($l->t('No mailbox operations recorded yet.')); ?>"
                                              data-next="<?php p($l->t('Next retry')); ?>"

@@ -36,7 +36,11 @@ $_ = [
         'restricted' => false,
         'rules' => [['group' => 'support', 'domain' => $long, 'quota' => 1048576]],
     ],
+    'summary' => ['total' => 1, 'active' => 1, 'disabled' => 0, 'attention' => 1, 'used' => 4500000000, 'full' => 1, 'measured' => 1],
+    'filter' => 'all', 'search' => '', 'matches' => 1, 'reportUrl' => '#mailcow-report',
     'mailboxes' => [[
+        'uid' => 'alex', 'active' => true, 'issue' => '', 'audit_issue' => '', 'due' => 0,
+        'limit_bytes' => 5368709120, 'used_bytes' => 4500000000,
         'id' => 1, 'address' => str_repeat('a', 64) . '@' . $long,
         'desired' => 'active', 'status' => 'error', 'hint' => $long,
         'checked_at' => 1700000000, 'canRetry' => true, 'wanted' => 1, 'sso' => 1,

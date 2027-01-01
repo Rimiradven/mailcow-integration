@@ -42,7 +42,7 @@ final class ConnectionController extends Controller {
             $key = trim($this->input('apiKey'));
             $stored = $this->store->load();
             if ($save && $stored !== null && ($stored['url'] !== $endpoint->url || $stored['domain'] !== $endpoint->domain
-                || $stored['privateIp'] !== $endpoint->privateIp) && $this->accounts->page(0, 1) !== []) {
+                || $stored['privateIp'] !== $endpoint->privateIp) && $this->accounts->checkIds('') !== []) {
                 throw new ConnectionError('target_in_use');
             }
             if ($key === '') {

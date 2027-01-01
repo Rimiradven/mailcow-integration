@@ -30,7 +30,7 @@ async function check(browser, lang, mode) {
             if (url.endsWith('/preview')) return Response.json({ rows: [
                 { ready: true, uid: long, address: long + '@example.org', quota: 1048576, label: 'ready' },
             ], hasNext: true })
-            if (url.endsWith('/history')) return Response.json({ entries: [{ attemptedAt: 1700000000, reason: long }] })
+            if (url.endsWith('/history')) return Response.json({ entries: [{ attemptedAt: 1700000000, desired: "active", reason: long }] })
             throw Error('Unexpected request')
         }
     })
@@ -38,7 +38,7 @@ async function check(browser, lang, mode) {
     await page.locator('[data-add-rule]').click()
     await page.locator('#mailcow-enrollment-form button[type=submit]').click()
     await page.waitForSelector('[data-enrollment-preview] tbody input')
-    for (const summary of await page.locator('.mailcow-guide summary, .mailcow-history summary').all()) await summary.click()
+    for (const summary of await page.locator('.mailcow-guide summary, .mailcow-history summary, .mailcow-quota summary').all()) await summary.click()
     await page.waitForSelector('[data-history-entries] li')
     assert.equal(await page.locator('#mailcow-rules tbody tr').count(), 2)
     assert.equal(await page.locator('#mailcow-report tbody tr > *').count(), mode === 'sso' ? 6 : 5)

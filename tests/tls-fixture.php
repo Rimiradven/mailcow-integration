@@ -90,7 +90,8 @@ while (true) {
         } elseif (isset($denyFirstCreation[$address])) {
             unset($denyFirstCreation[$address]);
             $status = '403 Forbidden';
-        } elseif (($input['quota'] ?? null) !== (($input['domain'] ?? '') === 'team.example.org' ? 2048 : 5120)
+        } elseif (!in_array($input['quota'] ?? null, $address === 'mailbox-lab@example.org' ? [5120, 1200]
+                : [(($input['domain'] ?? '') === 'team.example.org' ? 2048 : 5120)], true)
             || ($input['password'] ?? '') !== ($input['password2'] ?? null)
             || strlen($input['password'] ?? '') < 32 || isset($mailboxes[$address]) || ($input['active'] ?? null) !== '0'
             || isset($input['tags']) || preg_match('/\Anc-[a-f0-9]{24}\z/', $input['name'] ?? '') !== 1) {
@@ -99,7 +100,7 @@ while (true) {
             $mailboxes[$address] = [
                 'username' => $address, 'created' => 'fixture-' . ++$sequence,
                 'active_int' => 0, 'authsource' => 'mailcow', 'name' => $input['name'], 'tags' => ['default'],
-                'quota' => $input['quota'],
+                'quota' => (string)($input['quota'] * 1048576), 'quota_used' => 1073741824,
             ];
             $body = '[{"type":"success"}]';
             if ($address === 'retry-lookup-lab@example.org') {
@@ -125,6 +126,12 @@ while (true) {
             $mailboxes[$address]['active_int'] = (int)$active;
             if (isset($input['attr']['name'])) {
                 $mailboxes[$address]['name'] = $input['attr']['name'];
+            }
+            $body = '[{"type":"success"}]';
+        } elseif (isset($mailboxes[$address]) && array_keys($input['attr'] ?? []) === ['quota']
+            && is_int($input['attr']['quota']) && $input['attr']['quota'] <= 10240) {
+            if ($input['attr']['quota'] !== 9876) {
+                $mailboxes[$address]['quota'] = (string)($input['attr']['quota'] * 1048576);
             }
             $body = '[{"type":"success"}]';
         } elseif (isset($mailboxes[$address]) && array_keys($input['attr'] ?? []) === ['authsource']

@@ -31,10 +31,24 @@ final class MailcowClient {
         }
         return [
             'created' => $data['created'],
+            'used' => self::bytes($data['quota_used'] ?? null),
+            'limit' => self::bytes($data['quota'] ?? null),
             'active' => $this->active($data),
             'authsource' => $data['authsource'] ?? '',
             'name' => is_string($data['name'] ?? null) ? $data['name'] : '',
         ];
+    }
+
+    private static function bytes(mixed $value): int {
+        if (!is_int($value) && !is_string($value)) {
+            return -1;
+        }
+        $number = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        return $number === false ? -1 : $number;
+    }
+
+    public function setQuota(Endpoint $endpoint, #[\SensitiveParameter] string $key, string $address, int $mib): void {
+        $this->write($endpoint, $key, 'edit/mailbox', ['items' => [$address], 'attr' => ['quota' => $mib]]);
     }
 
     public function matchesIdentityProvider(Endpoint $endpoint, #[\SensitiveParameter] string $key, array $expected): bool {

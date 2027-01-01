@@ -312,48 +312,164 @@ function bindMailcowRules() {
     refresh()
 }
 
-function bindMailcowReport() {
-    const button = document.getElementById('mailcow-report-check')
-    if (!button) {
-        return
+function mailcowSize(bytes) {
+    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+    let unit = 0
+    while (bytes >= 1024 && unit < units.length - 1) {
+        bytes /= 1024
+        unit++
     }
+    return bytes.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' ' + units[unit]
+}
+
+function bindMailcowReport() {
+    const summary = document.querySelector('#mailcow-report .mailcow-summary')
+    if (!summary) return
+    const total = document.querySelector('#mailcow-report [data-total]')
+    const measured = document.querySelector('#mailcow-report [data-measured]')
+    const used = summary.querySelector('[data-count="used"]')
+    function renderTotal(bytes) {
+        used.textContent = Number(measured.textContent) ? mailcowSize(Number(bytes)) : '—'
+    }
+    renderTotal(summary.dataset.used)
+    const button = document.getElementById('mailcow-report-check')
+    if (!button) return
     const result = document.getElementById('mailcow-report-result')
     const rows = document.querySelectorAll('#mailcow-report tr[data-id]')
-    button.addEventListener('click', async () => {
-        button.disabled = true
-        showMailcowFeedback(result, button.dataset.checking)
-        let failed = false
-        for (const row of rows) {
-            const status = row.querySelector('[data-status]')
-            try {
-                const { ok, payload } = await postMailcowSettings('/report/' + encodeURIComponent(row.dataset.id), {})
-                if (!ok || !Number.isInteger(payload.checkedAt)) {
-                    status.textContent = payload.message || button.dataset.error
-                    showMailcowHint(row, payload.hint || mailcowRequestHint())
-                    failed = true
-                    continue
-                }
-                status.textContent = payload.status
+    const visible = new Map(Array.from(rows, row => [row.dataset.id, row]))
+    const all = document.querySelector('#mailcow-report [data-review-all]')
+    const stop = document.querySelector('#mailcow-report [data-stop-review]')
+    const filtered = document.querySelector('[name="mailcowFilter"]').value !== 'all'
+    let stopped = false
+
+    async function refreshSummary() {
+        const { ok, payload } = await postMailcowSettings('/summary', {})
+        if (!ok) throw new Error('summary')
+        for (const value of summary.querySelectorAll('[data-count]')) {
+            if (value !== used) value.textContent = payload[value.dataset.count]
+        }
+        total.textContent = payload.total
+        measured.textContent = payload.measured
+        renderTotal(payload.used)
+    }
+
+    function storage(row, bytes, limit, editable) {
+        const box = row.querySelector('.mailcow-usage')
+        const meter = box.querySelector('meter')
+        const label = box.querySelector('[data-storage]')
+        const editor = row.querySelector('.mailcow-quota')
+        const input = editor.querySelector('input')
+        box.dataset.limit = limit
+        const known = bytes >= 0 && limit >= 0
+        editor.hidden = !known || !editable || !Number.isSafeInteger(limit)
+        meter.hidden = !known || limit === 0
+        if (!known) {
+            label.textContent = summary.dataset.unknown
+            return
+        }
+        const percent = limit ? Math.floor(100 * bytes / limit) : 0
+        label.textContent = mailcowSize(bytes) + ' / ' + (limit ? mailcowSize(limit) + ' · ' + percent + '%' : summary.dataset.unlimited)
+        meter.value = Math.min(100, percent)
+        input.min = Math.max(1, Math.ceil(bytes / 1048576))
+        input.value = limit ? Math.ceil(limit / 1048576) : ''
+    }
+
+    async function check(id) {
+        const row = visible.get(id)
+        try {
+            const { ok, payload } = await postMailcowSettings('/report/' + encodeURIComponent(id), {})
+            if (!ok || !Number.isInteger(payload.checkedAt)) throw new Error('report')
+            if (row) {
+                row.querySelector('[data-status]').textContent = payload.status
+                row.querySelector('[data-issue]').textContent = payload.issue
+                row.querySelector('[data-quota-message]').textContent = ''
                 showMailcowHint(row, payload.hint)
                 row.querySelector('.mailcow-retry').hidden = !payload.canRetry
-                if (payload.observed) {
-                    showMailcowTime(row.querySelector('time'), payload.checkedAt)
-                } else {
-                    failed = true
-                }
-            } catch {
-                status.textContent = button.dataset.error
-                showMailcowHint(row, mailcowRequestHint())
-                failed = true
+                storage(row, payload.used, payload.limit, payload.editable)
+                showMailcowTime(row.querySelector('time'), payload.checkedAt)
             }
+            return payload.observed
+        } catch {
+            if (row) {
+                row.querySelector('[data-status]').textContent = button.dataset.error
+                showMailcowHint(row, mailcowRequestHint())
+                storage(row, -1, -1, false)
+            }
+            return false
         }
-        showMailcowFeedback(result, failed ? button.dataset.failed : button.dataset.complete, '', failed ? 'error' : '')
-        button.disabled = false
-    })
+    }
+
+    async function review(everyone) {
+        let count = 0
+        let failed = false
+        let after = ''
+        stopped = false
+        button.disabled = all.disabled = true
+        stop.hidden = false
+        showMailcowFeedback(result, button.dataset.checking)
+        try {
+            do {
+                let ids = [...visible.keys()]
+                if (everyone) {
+                    const { ok, payload } = await postMailcowSettings('/check-ids', { after })
+                    if (!ok || !Array.isArray(payload.ids)) throw new Error('ids')
+                    ids = payload.ids
+                }
+                if (!ids.length) break
+                for (const id of ids) {
+                    if (stopped) break
+                    if (!await check(id)) failed = true
+                    after = id
+                    showMailcowFeedback(result, button.dataset.checking + ' ' + (++count) + ' / ' + (everyone ? total.textContent : rows.length))
+                }
+            } while (everyone && !stopped)
+            await refreshSummary()
+            const message = stopped ? result.dataset.stopped : (failed ? button.dataset.failed : button.dataset.complete)
+            showMailcowFeedback(result, message + ' (' + count + ')', filtered ? result.dataset.refresh : '', failed ? 'error' : '')
+        } catch {
+            showMailcowFeedback(result, button.dataset.failed, mailcowRequestHint(), 'error')
+        } finally {
+            button.disabled = all.disabled = false
+            stop.hidden = true
+        }
+    }
+    button.addEventListener('click', () => review(false))
+    all.addEventListener('click', () => review(true))
+    stop.addEventListener('click', () => { stopped = true })
     for (const row of rows) {
         const route = '/report/' + encodeURIComponent(row.dataset.id)
         const retry = row.querySelector('.mailcow-retry')
         const history = row.querySelector('.mailcow-history')
+        const box = row.querySelector('.mailcow-usage')
+        const editor = row.querySelector('.mailcow-quota')
+        const form = editor.querySelector('form')
+        const message = row.querySelector('[data-quota-message]')
+        storage(row, Number(box.dataset.used), Number(box.dataset.limit), !editor.hidden)
+        form.addEventListener('submit', async event => {
+            event.preventDefault()
+            const apply = form.querySelector('button')
+            if (apply.disabled || editor.hidden || button.disabled) return
+            apply.disabled = button.disabled = all.disabled = true
+            message.textContent = ''
+            try {
+                const { ok, payload } = await postMailcowSettings(route + '/quota', {
+                    quota: form.elements.quota.valueAsNumber, expectedBytes: Number(box.dataset.limit),
+                })
+                message.textContent = payload.message || button.dataset.error
+                if (ok) {
+                    storage(row, payload.used, payload.limit, true)
+                    row.querySelector('[data-issue]').textContent = ''
+                    editor.open = false
+                    showMailcowTime(row.querySelector('time'), payload.checkedAt)
+                    if (history.open) await showMailcowHistory(history, route, button.dataset.error)
+                    await refreshSummary()
+                }
+            } catch {
+                message.textContent = mailcowRequestHint()
+            } finally {
+                apply.disabled = button.disabled = all.disabled = false
+            }
+        })
         history.addEventListener('toggle', () => {
             if (history.open) {
                 showMailcowHistory(history, route, button.dataset.error)
@@ -368,6 +484,8 @@ function bindMailcowReport() {
                     row.querySelector('[data-status]').textContent = payload.status
                     showMailcowHint(row, payload.hint)
                     retry.hidden = !payload.canRetry
+                    storage(row, -1, -1, false)
+                    await refreshSummary()
                     if (payload.checkedAt) {
                         showMailcowTime(row.querySelector('time'), payload.checkedAt)
                     }

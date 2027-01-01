@@ -36,12 +36,16 @@ final class MailboxLabels {
             'manual' => $this->l10n->t('Manual retry'),
             'scheduled' => $this->l10n->t('Scheduled retry'),
             'wizard' => $this->l10n->t('Mailbox onboarding'),
+            'quota' => $this->l10n->t('Quota change'),
             'sso' => $this->l10n->t('Authentication change'),
             default => $this->l10n->t('Nextcloud account event'),
         };
     }
 
     public function reason(string $reason): string {
+        if (preg_match('/\Amib_([0-9]+)\z/', $reason, $matches)) {
+            return $this->l10n->t('New quota: %s MiB', [$matches[1]]);
+        }
         return match ($reason) {
             '' => '',
             'timeout' => $this->l10n->t('The connection to mailcow timed out.'),
@@ -50,6 +54,15 @@ final class MailboxLabels {
             'api_rejected', 'write_rejected' => $this->status('write_failed'),
             'creation_unconfirmed', 'status_unconfirmed' => $this->l10n->t('Mailcow did not confirm the requested change.'),
             default => $this->l10n->t('Check the mailcow connection for more information.'),
+        };
+    }
+
+    public function issue(string $issue): string {
+        return match ($issue) {
+            'owner_changed' => $this->l10n->t('The local account is missing or its owner changed. Verify the binding before making changes.'),
+            'account_changed' => $this->l10n->t('The Nextcloud account state differs from the binding. Check the user and the operation log.'),
+            'quota_changed' => $this->l10n->t('The mailcow limit differs from the saved quota. Verify the limit before restoring this mailbox.'),
+            default => '',
         };
     }
 

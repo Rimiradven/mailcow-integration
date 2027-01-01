@@ -420,8 +420,39 @@ code, page = request(settings_path + "?mailcowPage=1")
 assert code == 200 and "Previous page" in page
 print("PASS immediate mailbox creation with the configured quota and report button")
 
+mib = 1048576
+item = sha256(mailbox.encode()).hexdigest()
+quota_path = report_path + item + "/quota"
+summary_path = report_path.removesuffix("report/") + "summary"
+ids_path = report_path.removesuffix("report/") + "check-ids"
+code, raw = post(report_path + item, {}, token)
+metrics = json.loads(raw)
+assert metrics["limit"] == 5120 * mib and metrics["used"] == 1024 * mib and metrics["editable"]
+assert item in json.loads(post(ids_path, {}, token)[1])["ids"]
+assert item not in json.loads(post(ids_path, {"after": item}, token)[1])["ids"]
+assert post(ids_path, {"after": "invalid"}, token)[0] == 400
+assert json.loads(post(summary_path, {}, token)[1])["measured"] >= 1
+for value in (0, 1048577, "2048", True, 1.5):
+    assert post(quota_path, {"quota": value, "expectedBytes": 5120 * mib}, token)[0] == 400
+for value in (500, 9876, 10241):
+    assert post(quota_path, {"quota": value, "expectedBytes": 5120 * mib}, token)[0] == 409
+assert post(quota_path, {"quota": 1200, "expectedBytes": 1024 * mib}, token)[0] == 409
+before = fixture_request("/api/v1/get/mailbox/" + mailbox)
+code, raw = post(quota_path, {"quota": 1200, "expectedBytes": 5120 * mib}, token)
+assert code == 200 and json.loads(raw)["limit"] == 1200 * mib, (code, raw[:200])
+assert fixture_request("/api/v1/get/mailbox/" + mailbox) == {**before, "quota": str(1200 * mib)}
+assert post(quota_path, {"quota": 2100, "expectedBytes": 5120 * mib}, token)[0] == 409
+assert json.loads(post(summary_path, {}, token)[1])["full"] >= 1
+code, page = request(settings_path + "?mailcowSearch=MAILBOX-LAB&mailcowFilter=full")
+assert code == 200 and mailbox in page and "Matches: 1" in page
+code, page = request(settings_path + "?mailcowSearch=mailbox-lab&mailcowFilter=disabled")
+assert code == 200 and mailbox not in page and "Matches: 0" in page
+assert json.loads(post(report_path + item + "/history", {}, token)[1])["entries"][0]["source"] == "Quota change"
+print("PASS storage, filters, quota bounds, stale edits, read-back verification and history")
+
 occ("user:disable", "mailbox-lab")
 get_report(mailbox, "Disabled", hint="")
+assert post(quota_path, {"quota": 2000, "expectedBytes": 1200 * mib}, token)[0] == 409
 occ("user:enable", "mailbox-lab")
 get_report(mailbox, "Active")
 print("PASS immediate disable and re-enable on account events")
@@ -431,6 +462,7 @@ fixture_request("/fixture/remove", {"address": mailbox})
 get_report(mailbox, "Missing", hint="")
 occ("user:enable", "mailbox-lab")
 get_report(mailbox, "Active")
+assert int(fixture_request("/api/v1/get/mailbox/" + mailbox)["quota"]) == 1200 * mib
 print("PASS mailbox recreation on re-enable when missing")
 
 add_user("reserved")
@@ -487,7 +519,7 @@ assert code == 200 and json.loads(body)["entries"][0]["source"] == "Manual retry
 assert post(write_path + "/retry", {}, token)[0] == 409
 print("PASS operation history records the rejected write and the manual retry")
 
-for path, payload in ((webmail_path, {"url": url}), (report_path + sha256(mailbox.encode()).hexdigest(), {})):
+for path, payload in ((summary_path, {}), (ids_path, {}), (quota_path, {"quota": 3000, "expectedBytes": 1200 * mib}), (webmail_path, {"url": url}), (report_path + sha256(mailbox.encode()).hexdigest(), {})):
     code, _ = post(path, payload, parser.page_token or parser.form_token, account="user")
     assert code == 403
 print("PASS non-admin cannot change the SOGo link or check the report")
@@ -666,7 +698,7 @@ policy_password = "Test!Pass9-" + secrets.token_hex(18)
 occ("user:add", "--password-from-env", "--group", "mailcow-team", "--group", "mailcow-priority",
     "policy-group-lab", password=policy_password + "\n")
 group_box = fixture_request("/api/v1/get/mailbox/policy-group-lab@team.example.org")
-assert group_box["quota"] == 2048 and group_box["active_int"] == 1
+assert int(group_box["quota"]) == 2048 * 1048576 and group_box["active_int"] == 1
 assert fixture_request("/api/v1/get/mailbox/policy-group-lab@example.org") == []
 occ("group:removeuser", "mailcow-priority", "policy-group-lab")
 occ("user:disable", "policy-group-lab")
